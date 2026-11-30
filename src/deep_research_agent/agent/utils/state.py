@@ -38,6 +38,7 @@ class State(InputState):
         quality_decision: "good" or "not good". Written by Quality Check;
             read by the conditional edge.
         quality_feedback: Reason for a failed quality check, including length failures.
+        safety_decision: Whether the report may be saved and emailed.
         retry_count: Number of completed retries. Updated during the quality loop;
             read by the conditional edge.
         final_report: Report to save and email. Set when quality is good;
@@ -58,6 +59,7 @@ class State(InputState):
     synthesized_report: SynthesizedReport
     quality_decision: str
     quality_feedback: str
+    safety_decision: str
     retry_count: int
     final_report: SynthesizedReport
     email_status: str

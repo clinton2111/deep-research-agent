@@ -22,13 +22,14 @@ async def main() -> None:
     print(f"Question: {question}")
     print(f"Cache: {result.get('cache_status', 'unavailable')}")
     report = result.get("final_report")
-    if report and report["title"]:
+    if result.get("safety_decision") == "SAFE" and report and report["title"]:
         print(f"Report: {report['title']}")
     if result.get("error_kind") == "quality_limit":
         print(f"Research stopped after {result['retry_count']} retries")
     if result.get("error_message"):
         print(f"Error in {result['error_source']}: {result['error_message']}")
     print(f"Quality: {result.get('quality_decision', 'not checked')}")
+    print(f"Safety: {result.get('safety_decision', 'not checked')}")
     print(f"Email: {result.get('email_status', 'not attempted')}")
     if result.get("email_error"):
         print(result["email_error"])

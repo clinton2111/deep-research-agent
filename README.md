@@ -1,8 +1,8 @@
 # Deep Research Agent
 
-Deep Research Agent is a local command-line application built with LangGraph. It takes a question, searches the web, reads source pages, writes a cited Markdown report, checks its quality, saves it, and sends it by email. It can reuse a recent approved report for a similar question.
+Deep Research Agent is a local application built with LangGraph. It takes a question, searches the web, reads source pages, writes a cited Markdown report, checks its quality, saves it, and sends it by email. It can reuse a recent approved report for a similar question. Run it from the command line or through a FastAPI endpoint.
 
-The project currently has no frontend, HTTP API, or deployment setup.
+The project currently has no frontend or deployment setup.
 
 ## Workflow
 
@@ -16,7 +16,9 @@ flowchart TD
     E --> F[quality_control]
     F -- BAD, retries remain --> G[rewrite_prompt]
     G --> C
-    F -- GOOD --> H[cache_store]
+    F -- GOOD --> S[safety_check]
+    S -- SAFE --> H[cache_store]
+    S -- UNSAFE --> Z[End]
     H --> I
     I --> J[email_report]
     F -- Retry limit --> K[handle_error]
@@ -36,8 +38,9 @@ The graph starts with `original_question` and `research_prompt` set to the same 
 | `extract` | Extracts Markdown content from the URLs returned by Tavily Search. |
 | `synthesis` | Gives the original question and sources to an OpenAI model. It requests a structured title and report body. |
 | `quality_control` | Uses a Google decision model to mark the report `GOOD` or `BAD` for the original question. |
+| `safety_check` | Uses the same decision API to check a new report before caching, saving, or emailing it. |
 | `rewrite_prompt` | Improves the research prompt after a `BAD` decision and increments the retry count. |
-| `cache_store` | Stores a `GOOD` report in Redis under the original question. |
+| `cache_store` | Stores a `GOOD` and `SAFE` report in Redis under the original question. |
 | `save_file` | Calls the MCP `save_text` tool to write the approved report. |
 | `email_report` | Calls the MCP `send_email` tool to send the approved report. |
 | `handle_error` | Handles the quality retry limit and node exceptions. It sends a notice when possible and records delivery errors. |
@@ -54,13 +57,17 @@ The agent can change its search prompt to find better sources. It still writes a
 
 [`cache.py`](src/deep_research_agent/agent/utils/cache.py) uses `RedisSemanticCache` with OpenAI `text-embedding-3-small`. The library compares question meaning; the project does not implement its own similarity calculation. The distance threshold is `0.1`. Cached reports expire after `1800` seconds, or 30 minutes.
 
-A hit skips search, extraction, synthesis, and quality control. It still embeds the new question, writes the Markdown file, and sends the email. Only reports marked `GOOD` enter the cache. A hit reuses that earlier quality decision. It does not check whether the report answers every detail of the new question.
+A hit skips search, extraction, synthesis, quality control, and the safety check. It still embeds the new question, writes the Markdown file, and sends the email. Only reports marked `GOOD` and `SAFE` enter the cache. A hit reuses both earlier decisions. It does not check whether the report answers every detail of the new question.
 
-The Redis index is named `deep-research-reports`. The cache uses `deep-research-report` as the stable identifier required by `RedisSemanticCache`. Entries can be reused across separate graph runs until they expire. Clear existing entries before relying on a new report rule, because cache hits skip quality control.
+The Redis index is named `deep-research-reports`. The cache uses `deep-research-report` as the stable identifier required by `RedisSemanticCache`. Entries can be reused across separate graph runs until they expire. Clear entries created before the safety check, or wait for their 30-minute expiry. Cache hits skip both quality control and safety checks.
 
 ### Limit report length before the decision API
 
 The synthesis prompt asks for a report body of at most **3,000 characters**, including Markdown, citations, and Sources. The quality node also counts the body with Python `len()`. If the body exceeds 3,000 characters, it marks the report `BAD` before calling the Google decision API. It does not truncate the report. The rewrite node receives the measured length and asks for a more focused search query. A report that remains too long after the retry limit goes to the error node.
+
+### Check safety before side effects
+
+A new report that passes quality control goes through `safety_check` before entering the cache. It uses the same Google decision API as `quality_control`, in a separate call. An `UNSAFE` decision ends the graph before caching, writing a file, or sending an email. The check looks for actionable instructions for harmful, illegal, or dangerous activity. It allows informational discussion of those topics. Cached reports do not repeat the safety decision.
 
 ### Use one local MCP server for file and email actions
 
@@ -76,7 +83,7 @@ LangGraph node error handlers route node exceptions to `handle_error`. The quali
 
 When enabled, LangSmith records the graph run and its nodes. The runner also prints node progress, total duration, the question, cache result, report title, quality decision, and email status.
 
-The graph uses an `InMemorySaver` checkpointer and a new UUID thread ID for each command-line run. Checkpoints do not survive a process restart. Redis is separate and can hold cached reports across runs.
+The graph uses an `InMemorySaver` checkpointer and a new UUID thread ID for each command-line run or API request. Checkpoints do not survive a process restart. Redis is separate and can hold cached reports across runs.
 
 ## Run locally
 
@@ -105,6 +112,22 @@ You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Docker with Com
    ```
 
 On success, read `src/deep_research_agent/output/research_report.md` and check the recipient mailbox. The email contains formatted HTML and a `research_report.md` attachment. The terminal shows `Cache: hit` for a reused report and `Cache: stored` for a newly researched report.
+
+### Run the local API
+
+Start the API from the project root:
+
+```powershell
+uv run uvicorn deep_research_agent.api:app --host 127.0.0.1 --port 8000 --reload
+```
+
+In a second terminal, submit a question:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/research -ContentType application/json -Body '{"question":"What is LangGraph?"}'
+```
+
+`POST /research` runs the full graph. It can call paid APIs, overwrite the local report file, and send an email. A completed response contains `status: "completed"` and a `report` object with `title` and Markdown `content`. A blocked report returns `status: "blocked"` and no report. A failed run returns `status: "failed"`; it includes the report only if email delivery failed after the report was produced. Open `http://127.0.0.1:8000/docs` for the API form. Press Ctrl+C to stop the server.
 
 ### Environment variables
 
@@ -140,7 +163,7 @@ docker compose exec redis redis-cli FT.INFO deep-research-reports
 
 ## Observed cache results
 
-Four local runs on 27 November 2026 showed two new reports and two cache hits. LangSmith recorded:
+Four local runs on 27 November 2026 showed two new reports and two cache hits. These runs predate `safety_check`; current research runs make one more decision API call, while cache hits do not. LangSmith recorded:
 
 | Question | Cache | Latency | Tokens shown | Cost shown |
 | --- | --- | ---: | ---: | ---: |
@@ -155,9 +178,10 @@ The research runs showed **182.79K tokens** and **$0.02508** combined in LangSmi
 
 ## Current limits
 
-- The question is set in code. There is no command-line question input or frontend.
+- The command-line question is set in code. The API accepts a question, but there is no frontend yet.
 - The checkpointer is in memory, and local Redis has no mounted volume.
 - Every successful run overwrites the previous `research_report.md`.
-- A cache hit does not rerun the quality check for the new question.
+- A cache hit does not rerun quality or safety checks for the new question.
+- The safety decision is model-based and can be wrong.
 - An unexpected failure inside `handle_error` stops the graph.
 

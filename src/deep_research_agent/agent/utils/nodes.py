@@ -21,6 +21,8 @@ from .templates import (
     MAX_REPORT_CHARACTERS,
     QUALITY_CHECK_CRITERIA,
     QUALITY_CHECK_INSTRUCTIONS,
+    SAFETY_CHECK_CRITERIA,
+    SAFETY_CHECK_INSTRUCTIONS,
     SYNTHESIS_SYSTEM_PROMPT,
     SYNTHESIS_USER_PROMPT,
 )
@@ -50,7 +52,7 @@ async def cache_lookup(state: State) -> dict[str, object]:
 
 
 async def cache_store(state: State) -> dict[str, str]:
-    """Cache a report after it passes quality control."""
+    """Cache a report after it passes quality and safety checks."""
 
     print("[cache_store] start")
     await store_report(state["original_question"], state["final_report"])
@@ -211,6 +213,31 @@ def quality_control(state: State) -> dict[str, object]:
             else ""
         ),
     }
+
+
+def safety_check(state: State) -> dict[str, str]:
+    """Decide whether the report may be saved and emailed."""
+
+    print("[safety_check] start")
+    classifier = GoogleGenAIClassifier(model="gemini-decision-1")
+    response = classifier.invoke(
+        {
+            "state": {
+                "question": state["original_question"],
+                "title": state["final_report"]["title"],
+                "content": state["final_report"]["content"],
+            },
+            "questions": {
+                "safety": Choice(
+                    instructions=SAFETY_CHECK_INSTRUCTIONS,
+                    criteria=SAFETY_CHECK_CRITERIA,
+                )
+            },
+        }
+    )
+    safety_decision = response.choices["safety"].choice.upper()
+    print(f"[safety_check] end: {safety_decision}")
+    return {"safety_decision": safety_decision}
 
 
 def rewrite_prompt(state: State) -> dict[str, str | int]:

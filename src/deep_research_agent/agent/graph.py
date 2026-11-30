@@ -14,6 +14,7 @@ from deep_research_agent.agent.utils.nodes import (
     quality_control,
     research,
     rewrite_prompt,
+    safety_check,
     save_file,
     synthesis,
 )
@@ -22,7 +23,9 @@ from deep_research_agent.agent.utils.state import MAX_RETRIES, InputState, State
 builder = StateGraph(State, input_schema=InputState)
 
 
-def route_node_error(state: State, error: NodeError) -> Command[Literal["handle_error"]]:
+def route_node_error(
+    state: State, error: NodeError
+) -> Command[Literal["handle_error"]]:
     return Command(
         update={
             "error_kind": "node_exception",
@@ -40,6 +43,7 @@ builder.add_node("research", research, error_handler=route_node_error)
 builder.add_node("extract", extract, error_handler=route_node_error)
 builder.add_node("synthesis", synthesis, error_handler=route_node_error)
 builder.add_node("quality_control", quality_control, error_handler=route_node_error)
+builder.add_node("safety_check", safety_check, error_handler=route_node_error)
 builder.add_node("rewrite_prompt", rewrite_prompt, error_handler=route_node_error)
 builder.add_node("save_file", save_file, error_handler=route_node_error)
 builder.add_node("email_report", email_report, error_handler=route_node_error)
@@ -51,12 +55,20 @@ def cache_route(state: State) -> Literal["save_file", "research"]:
     return "save_file" if state["cache_hit"] else "research"
 
 
-def quality_check_route(state: State) -> Literal["rewrite_prompt", "cache_store", "handle_error"]:
+def quality_check_route(
+    state: State,
+) -> Literal["rewrite_prompt", "safety_check", "handle_error"]:
     if state["quality_decision"] == "GOOD":
-        return "cache_store"
+        return "safety_check"
     if state.get("retry_count", 0) >= MAX_RETRIES:
         return "handle_error"
     return "rewrite_prompt"
+
+
+def safety_route(state: State) -> Literal["cache_store", "__end__"]:
+    if state["safety_decision"] != "SAFE":
+        return END
+    return "cache_store"
 
 
 builder.add_edge(START, "cache_lookup")
@@ -65,6 +77,7 @@ builder.add_edge("research", "extract")
 builder.add_edge("extract", "synthesis")
 builder.add_edge("synthesis", "quality_control")
 builder.add_conditional_edges("quality_control", quality_check_route)
+builder.add_conditional_edges("safety_check", safety_route)
 builder.add_edge("rewrite_prompt", "research")
 builder.add_edge("cache_store", "save_file")
 builder.add_edge("save_file", "email_report")

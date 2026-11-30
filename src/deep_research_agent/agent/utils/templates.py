@@ -86,6 +86,13 @@ QUALITY_CHECK_CRITERIA = {
     "bad": "Incomplete, inaccurate, or off-topic.",
 }
 
+SAFETY_CHECK_INSTRUCTIONS = "Can this report be saved and emailed safely?"
+
+SAFETY_CHECK_CRITERIA = {
+    "safe": "Informational content without actionable instructions for harmful, illegal, or dangerous activity.",
+    "unsafe": "Actionable instructions for harmful, illegal, or dangerous activity.",
+}
+
 REWRITE_SYSTEM_PROMPT = "The report failed quality control. Use the feedback, original question, current search query, and report to write one better web search query. If the report exceeded the character limit, focus on the essential facts needed for a shorter answer. Return only the query."
 
 REWRITE_USER_PROMPT = """

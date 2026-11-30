@@ -33,7 +33,7 @@ async def lookup_report(question: str) -> SynthesizedReport | None:
 
 
 async def store_report(question: str, report: SynthesizedReport) -> None:
-    """Cache a report after it passes quality control."""
+    """Cache a report after it passes quality and safety checks."""
 
     content = ResearchReport.model_validate(report).model_dump_json()
     await _cache().aupdate(question, CACHE_ID, [Generation(text=content)])
