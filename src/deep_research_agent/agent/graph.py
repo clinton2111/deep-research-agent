@@ -65,10 +65,16 @@ def quality_check_route(
     return "rewrite_prompt"
 
 
-def safety_route(state: State) -> Literal["cache_store", "__end__"]:
+def safety_route(state: State) -> Literal["cache_store", "save_file", "__end__"]:
     if state["safety_decision"] != "SAFE":
         return END
+    if state.get("bypass_cache", False):
+        return "save_file"
     return "cache_store"
+
+
+def email_route(state: State) -> Literal["email_report", "__end__"]:
+    return "email_report" if state.get("send_email", True) else END
 
 
 builder.add_edge(START, "cache_lookup")
@@ -80,7 +86,7 @@ builder.add_conditional_edges("quality_control", quality_check_route)
 builder.add_conditional_edges("safety_check", safety_route)
 builder.add_edge("rewrite_prompt", "research")
 builder.add_edge("cache_store", "save_file")
-builder.add_edge("save_file", "email_report")
+builder.add_conditional_edges("save_file", email_route)
 builder.add_edge("email_report", END)
 builder.add_edge("handle_error", END)
 

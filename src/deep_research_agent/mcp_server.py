@@ -9,8 +9,6 @@ from markdown_it import MarkdownIt
 
 load_dotenv()
 
-PROJECT_DIR = str(Path(__file__).resolve().parent.parent)
-
 mcp = FastMCP(
     name="Deep Research MCP",
     instructions="Provides tools for writing report content to disk and for send the report via email",

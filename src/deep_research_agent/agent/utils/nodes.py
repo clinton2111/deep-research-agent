@@ -35,6 +35,10 @@ async def cache_lookup(state: State) -> dict[str, object]:
     """Check for an approved report before starting research."""
 
     print("[cache_lookup] start")
+    if state.get("bypass_cache", False):
+        print("[cache_lookup] end: bypassed")
+        return {"cache_hit": False, "cache_status": "bypassed"}
+
     report = await lookup_report(state["original_question"])
 
     if report is None:
@@ -309,6 +313,10 @@ async def handle_error(state: State) -> dict[str, str]:
     kind = state["error_kind"]
     source = state["error_source"]
     reason = state["error_message"]
+
+    if not state.get("send_email", True):
+        print("[handle_error] end: email skipped")
+        return {"email_status": "skipped", "email_error": ""}
 
     if source == "email_report":
         message = f"Failed to send email due to: {reason}"

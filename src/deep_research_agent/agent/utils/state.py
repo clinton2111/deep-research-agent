@@ -1,4 +1,4 @@
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 MAX_RETRIES = 3
 
@@ -19,6 +19,8 @@ class SynthesizedReport(TypedDict):
 class InputState(TypedDict):
     original_question: str
     research_prompt: str
+    bypass_cache: NotRequired[bool]
+    send_email: NotRequired[bool]
 
 
 class State(InputState):
@@ -28,8 +30,10 @@ class State(InputState):
         original_question: The user's question. Set at the start; read by every node.
         research_prompt: The search query. Set at the start and improved after a retry;
             read by the Research node.
+        bypass_cache: Skip Redis lookup and storage for this run when true.
+        send_email: Send report or error email when true; default is true.
         cache_hit: Whether the question matched an approved cached report.
-        cache_status: Hit, miss, or stored for the Redis cache.
+        cache_status: Hit, miss, stored, or bypassed for the Redis cache.
         tried_questions: Search questions sent to Tavily, in the order tried.
         search_results: URLs and titles from Tavily Search. Research creates the list;
             Extract fills each result's content; Synthesis reads it.
@@ -43,13 +47,11 @@ class State(InputState):
             read by the conditional edge.
         final_report: Report to save and email. Set when quality is good;
             read by the Save and Email nodes.
-        email_status: "sent" or "failed" after the email node runs.
+        email_status: "sent", "failed", or "skipped" after email handling.
         email_error: Error message when email delivery fails; empty on success.
         error_kind: Node exception or quality retry limit.
         error_source: Node that raised an error or reached the retry limit.
         error_message: Reason sent to the general error handler.
-        is_complete: Whether the agent can finish. Written by Quality Check;
-            read at the end of the graph.
     """
 
     search_results: list[SearchResult]
@@ -67,4 +69,3 @@ class State(InputState):
     error_kind: str
     error_source: str
     error_message: str
-    is_complete: bool

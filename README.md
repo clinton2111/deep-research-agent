@@ -1,8 +1,8 @@
 # Deep Research Agent
 
-Deep Research Agent is a local application built with LangGraph. It takes a question, searches the web, reads source pages, writes a cited Markdown report, checks its quality, saves it, and sends it by email. It can reuse a recent approved report for a similar question. Run it from the command line or through a FastAPI endpoint.
+Deep Research Agent is a local application built with LangGraph. It takes a question, searches the web, reads source pages, writes a cited Markdown report, checks its quality, and saves it. Email delivery is optional. It can reuse a recent approved report for a similar question. Use the Next.js frontend, the command line, or the FastAPI endpoint.
 
-The project currently has no frontend or deployment setup.
+The Next.js frontend exports to static files. The FastAPI backend still runs separately.
 
 ## Workflow
 
@@ -20,7 +20,8 @@ flowchart TD
     S -- SAFE --> H[cache_store]
     S -- UNSAFE --> Z[End]
     H --> I
-    I --> J[email_report]
+    I -- Email selected --> J[email_report]
+    I -- Email off --> Z
     F -- Retry limit --> K[handle_error]
     X[Node exception] --> K
     J --> Z[End]
@@ -42,10 +43,10 @@ The graph starts with `original_question` and `research_prompt` set to the same 
 | `rewrite_prompt` | Improves the research prompt after a `BAD` decision and increments the retry count. |
 | `cache_store` | Stores a `GOOD` and `SAFE` report in Redis under the original question. |
 | `save_file` | Calls the MCP `save_text` tool to write the approved report. |
-| `email_report` | Calls the MCP `send_email` tool to send the approved report. |
-| `handle_error` | Handles the quality retry limit and node exceptions. It sends a notice when possible and records delivery errors. |
+| `email_report` | Calls the MCP `send_email` tool when email is selected. |
+| `handle_error` | Handles the quality retry limit and node exceptions. It sends a notice when email is selected and records delivery errors. |
 
-The graph allows **three prompt rewrites**: one initial research pass and up to three more passes. If quality is still `BAD`, `handle_error` sends a notice with the original question and all search prompts tried. It does not save or attach that report.
+The graph allows **three prompt rewrites**: one initial research pass and up to three more passes. If quality is still `BAD`, `handle_error` sends a notice with the original question and all search prompts tried when email is selected. It does not save or attach that report.
 
 ## Design decisions
 
@@ -57,7 +58,9 @@ The agent can change its search prompt to find better sources. It still writes a
 
 [`cache.py`](src/deep_research_agent/agent/utils/cache.py) uses `RedisSemanticCache` with OpenAI `text-embedding-3-small`. The library compares question meaning; the project does not implement its own similarity calculation. The distance threshold is `0.1`. Cached reports expire after `1800` seconds, or 30 minutes.
 
-A hit skips search, extraction, synthesis, quality control, and the safety check. It still embeds the new question, writes the Markdown file, and sends the email. Only reports marked `GOOD` and `SAFE` enter the cache. A hit reuses both earlier decisions. It does not check whether the report answers every detail of the new question.
+A hit skips search, extraction, synthesis, quality control, and the safety check. It still embeds the new question and writes the Markdown file. It sends email only when selected. Only reports marked `GOOD` and `SAFE` enter the cache. A hit reuses both earlier decisions. It does not check whether the report answers every detail of the new question.
+
+The frontend's **Bypass cache** checkbox skips both Redis lookup and storage for that run. The graph still performs research, quality control, and safety checks before saving or emailing the report.
 
 The Redis index is named `deep-research-reports`. The cache uses `deep-research-report` as the stable identifier required by `RedisSemanticCache`. Entries can be reused across separate graph runs until they expire. Clear entries created before the safety check, or wait for their 30-minute expiry. Cache hits skip both quality control and safety checks.
 
@@ -73,11 +76,11 @@ A new report that passes quality control goes through `safety_check` before ente
 
 [`mcp_server.py`](src/deep_research_agent/mcp_server.py) provides `save_text` and `send_email`. The FastMCP client imports the server in-process, so the local graph does not need a separate MCP server process.
 
-`save_text` writes `src/deep_research_agent/output/research_report.md`. Each successful run replaces that file. `send_email` renders the Markdown as HTML through MarkdownIt and sends a Markdown attachment through Resend. It builds the attachment from the report content; it does not read the saved file. The error node reuses the email tool without an attachment.
+`save_text` writes `src/deep_research_agent/output/research_report.md`. Each successful run replaces that file. When email is selected, `send_email` renders the Markdown as HTML through MarkdownIt and sends a Markdown attachment through Resend. It builds the attachment from the report content; it does not read the saved file. The error node reuses the email tool without an attachment when email is selected.
 
 ### Use one error route
 
-LangGraph node error handlers route node exceptions to `handle_error`. The quality retry limit also routes there. The state records the error source and message. If sending the report email fails, the error node records that failure and does not try to send a second email through the same path. If a failure notice cannot be sent, the node records a known MCP delivery error in `email_error`. An unexpected error inside `handle_error` still stops the run.
+LangGraph node error handlers route node exceptions to `handle_error`. The quality retry limit also routes there. The state records the error source and message. When email is off, the error node does not send a notice. If sending the report email fails, the error node records that failure and does not try to send a second email through the same path. If a failure notice cannot be sent, the node records a known MCP delivery error in `email_error`. An unexpected error inside `handle_error` still stops the run.
 
 ### Keep tracing and checkpoints separate from the cache
 
@@ -87,7 +90,7 @@ The graph uses an `InMemorySaver` checkpointer and a new UUID thread ID for each
 
 ## Run locally
 
-You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Docker with Compose, and the API keys listed below.
+You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Docker with Compose, and the API keys listed below. The frontend also needs Node.js 20.9 or later and npm.
 
 1. Install dependencies from the project root:
 
@@ -127,7 +130,25 @@ In a second terminal, submit a question:
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/research -ContentType application/json -Body '{"question":"What is LangGraph?"}'
 ```
 
-`POST /research` runs the full graph. It can call paid APIs, overwrite the local report file, and send an email. A completed response contains `status: "completed"` and a `report` object with `title` and Markdown `content`. A blocked report returns `status: "blocked"` and no report. A failed run returns `status: "failed"`; it includes the report only if email delivery failed after the report was produced. Open `http://127.0.0.1:8000/docs` for the API form. Press Ctrl+C to stop the server.
+`POST /research` runs the full graph. It can call paid APIs and overwrite the local report file. It sends an email when `send_email` is `true`, the default. Set `send_email` to `false` to skip report emails and error notices. A completed response contains `status: "completed"` and a `report` object with `title` and Markdown `content`. A blocked report returns `status: "blocked"` and no report. A failed run returns `status: "failed"`; it includes the report only if email delivery failed after the report was produced. Open `http://127.0.0.1:8000/docs` for the API form. Press Ctrl+C to stop the server.
+
+`POST /research/stream` accepts the same JSON body and streams node start and finish events as newline-delimited JSON. The frontend uses this endpoint to show live progress. Both endpoints accept `bypass_cache`, which defaults to `false`, and `send_email`, which defaults to `true`.
+
+### Run the frontend
+
+Keep the API and Redis running. In a second terminal, run:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. The site starts in dark mode; use the navigation toggle for light mode. The left panel holds the question and options. Select **Bypass cache** for a fresh run without Redis reads or writes. Clear **Email me the report** to skip email for that run. The question field becomes read-only while the graph runs. The center panel shows the report and a Thinking Orb during research. The right panel shows each node's state, repeat count, and report status. Select **Export .md** to download a local copy. Press Ctrl+C to stop the frontend.
+
+The frontend uses `http://127.0.0.1:8000` as its default API URL. To use a different backend, copy [`frontend/.env.example`](frontend/.env.example) to `frontend/.env.local` and set `NEXT_PUBLIC_API_URL`. Next.js embeds this value at build time.
+
+To export the frontend as a static web app, run `npm run build` in `frontend`. Next.js writes the site to `frontend/out`. Serve that folder with a static file server. The browser still needs access to the FastAPI backend. Set `FRONTEND_ORIGINS` in the backend `.env` to the static site's origin so the browser may call the API.
 
 ### Environment variables
 
@@ -140,6 +161,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/research -ContentType 
 | `RECEPIENT_EMAIL` | Email recipient. This spelling matches the current code. |
 | `MAX_SEARCH_RESULTS` | Tavily results per research pass. |
 | `REDIS_URL` | Redis connection for semantic caching. |
+| `FRONTEND_ORIGINS` | Comma-separated browser origins allowed to call the API. Defaults to local port 3000. |
 | `LANGSMITH_TRACING` | Set to `true` to record traces. |
 | `LANGSMITH_API_KEY` | LangSmith authentication. |
 | `LANGSMITH_PROJECT` | LangSmith project name. |
@@ -178,7 +200,8 @@ The research runs showed **182.79K tokens** and **$0.02508** combined in LangSmi
 
 ## Current limits
 
-- The command-line question is set in code. The API accepts a question, but there is no frontend yet.
+- The command-line question is set in code. The frontend and API accept questions directly.
+- A static frontend still needs a running FastAPI backend. Its API URL is fixed at build time.
 - The checkpointer is in memory, and local Redis has no mounted volume.
 - Every successful run overwrites the previous `research_report.md`.
 - A cache hit does not rerun quality or safety checks for the new question.
