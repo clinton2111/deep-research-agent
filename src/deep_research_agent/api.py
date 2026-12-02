@@ -2,19 +2,23 @@ import json
 import os
 from collections.abc import AsyncIterator, Mapping
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from postgrest.exceptions import APIError
 
 from deep_research_agent.agent.graph import graph
 from deep_research_agent.agent.utils.models import (
+    RecentReport,
     ResearchReport,
     ResearchRequest,
     ResearchResponse,
+    StoredReport,
 )
 from deep_research_agent.agent.utils.state import InputState
+from deep_research_agent.reports import delete_report, get_report, list_reports
 
 app = FastAPI(title="Deep Research Agent")
 app.add_middleware(
@@ -26,7 +30,7 @@ app.add_middleware(
         ).split(",")
         if origin.strip()
     ],
-    allow_methods=["POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
 )
 
@@ -38,9 +42,7 @@ def _question(request: ResearchRequest) -> str:
     return question
 
 
-def _initial_state(
-    question: str, bypass_cache: bool, send_email: bool
-) -> InputState:
+def _initial_state(question: str, bypass_cache: bool, send_email: bool) -> InputState:
     return {
         "original_question": question,
         "research_prompt": question,
@@ -49,8 +51,9 @@ def _initial_state(
     }
 
 
-def _response(result: Mapping[str, Any]) -> ResearchResponse:
+def _response(result: Mapping[str, Any], report_id: UUID) -> ResearchResponse:
     cache_status = result.get("cache_status")
+    persisted_id = None if result.get("cache_hit") else str(report_id)
     email_status = result.get("email_status")
     if email_status is None and result.get("send_email") is False:
         email_status = "skipped"
@@ -68,6 +71,10 @@ def _response(result: Mapping[str, Any]) -> ResearchResponse:
         if result.get("error_source") == "email_report":
             report = ResearchReport.model_validate(result["final_report"])
         return ResearchResponse(
+            id=persisted_id
+            if result.get("error_source")
+            in ("cache_store", "save_file", "email_report")
+            else None,
             status="failed",
             report=report,
             error=f"Research failed in {result['error_source']}.",
@@ -85,6 +92,7 @@ def _response(result: Mapping[str, Any]) -> ResearchResponse:
         )
 
     return ResearchResponse(
+        id=persisted_id,
         status="completed",
         report=ResearchReport.model_validate(final_report),
         cache_status=cache_status,
@@ -92,20 +100,67 @@ def _response(result: Mapping[str, Any]) -> ResearchResponse:
     )
 
 
+@app.get("/reports", response_model=list[RecentReport])
+def recent_reports() -> list[RecentReport]:
+    try:
+        return [RecentReport.model_validate(row) for row in list_reports()]
+    except APIError as error:
+        if error.code == "PGRST205":
+            raise HTTPException(
+                status_code=503,
+                detail="Reports table is not set up. Apply the create_reports migration with Supabase CLI.",
+            ) from error
+        raise
+
+
+@app.get("/reports/{report_id}", response_model=StoredReport)
+def report_by_id(report_id: UUID) -> StoredReport:
+    try:
+        row = get_report(report_id)
+    except APIError as error:
+        if error.code == "PGRST205":
+            raise HTTPException(
+                status_code=503,
+                detail="Reports table is not set up. Apply the create_reports migration with Supabase CLI.",
+            ) from error
+        raise
+    if row is None:
+        raise HTTPException(status_code=404, detail="Report not found.")
+    return StoredReport.model_validate(row)
+
+
+@app.delete("/reports/{report_id}", status_code=204)
+def delete_report_by_id(report_id: UUID) -> Response:
+    try:
+        deleted = delete_report(report_id)
+    except APIError as error:
+        if error.code == "PGRST205":
+            raise HTTPException(
+                status_code=503,
+                detail="Reports table is not set up. Apply the create_reports migration with Supabase CLI.",
+            ) from error
+        raise
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Report not found.")
+    return Response(status_code=204)
+
+
 @app.post("/research", response_model=ResearchResponse)
 async def research(request: ResearchRequest) -> ResearchResponse:
     question = _question(request)
     initial_state = _initial_state(question, request.bypass_cache, request.send_email)
-    config = {"configurable": {"thread_id": str(uuid4())}}
+    report_id = uuid4()
+    config = {"configurable": {"thread_id": str(report_id)}}
     result = await graph.ainvoke(initial_state, config=config)
-    return _response(result)
+    return _response(result, report_id)
 
 
 @app.post("/research/stream")
 async def research_stream(request: ResearchRequest) -> StreamingResponse:
     question = _question(request)
     initial_state = _initial_state(question, request.bypass_cache, request.send_email)
-    config = {"configurable": {"thread_id": str(uuid4())}}
+    report_id = uuid4()
+    config = {"configurable": {"thread_id": str(report_id)}}
 
     async def events() -> AsyncIterator[str]:
         async for part in graph.astream(
@@ -127,9 +182,15 @@ async def research_stream(request: ResearchRequest) -> StreamingResponse:
             yield json.dumps({"type": "node", "node": node, "status": status}) + "\n"
 
         snapshot = await graph.aget_state(config)
-        yield json.dumps(
-            {"type": "result", "data": _response(snapshot.values).model_dump()}
-        ) + "\n"
+        yield (
+            json.dumps(
+                {
+                    "type": "result",
+                    "data": _response(snapshot.values, report_id).model_dump(),
+                }
+            )
+            + "\n"
+        )
 
     return StreamingResponse(
         events(),

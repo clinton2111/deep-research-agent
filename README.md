@@ -1,6 +1,6 @@
 # Deep Research Agent
 
-Deep Research Agent is a local application built with LangGraph. It takes a question, searches the web, reads source pages, writes a cited Markdown report, checks its quality, and saves it. Email delivery is optional. It can reuse a recent approved report for a similar question. Use the Next.js frontend, the command line, or the FastAPI endpoint.
+Deep Research Agent is a local application built with LangGraph. It takes a question, searches the web, reads source pages, writes a cited Markdown report, checks its quality, and saves it to Supabase and a local Markdown file. Email delivery is optional. It can reuse a recent approved report for a similar question. Use the Next.js frontend, the command line, or the FastAPI endpoint.
 
 The Next.js frontend exports to static files. The FastAPI backend still runs separately.
 
@@ -17,8 +17,10 @@ flowchart TD
     F -- BAD, retries remain --> G[rewrite_prompt]
     G --> C
     F -- GOOD --> S[safety_check]
-    S -- SAFE --> H[cache_store]
+    S -- SAFE --> R[save_report]
     S -- UNSAFE --> Z[End]
+    R -- Cache enabled --> H[cache_store]
+    R -- Cache bypassed --> I
     H --> I
     I -- Email selected --> J[email_report]
     I -- Email off --> Z
@@ -41,7 +43,8 @@ The graph starts with `original_question` and `research_prompt` set to the same 
 | `quality_control` | Uses a Google decision model to mark the report `GOOD` or `BAD` for the original question. |
 | `safety_check` | Uses the same decision API to check a new report before caching, saving, or emailing it. |
 | `rewrite_prompt` | Improves the research prompt after a `BAD` decision and increments the retry count. |
-| `cache_store` | Stores a `GOOD` and `SAFE` report in Redis under the original question. |
+| `cache_store` | Stores a `GOOD` and `SAFE` report in Redis after the database save succeeds. |
+| `save_report` | Upserts a newly approved report in Supabase under the graph thread UUID. Cache hits skip this node. |
 | `save_file` | Calls the MCP `save_text` tool to write the approved report. |
 | `email_report` | Calls the MCP `send_email` tool when email is selected. |
 | `handle_error` | Handles the quality retry limit and node exceptions. It sends a notice when email is selected and records delivery errors. |
@@ -58,7 +61,7 @@ The agent can change its search prompt to find better sources. It still writes a
 
 [`cache.py`](src/deep_research_agent/agent/utils/cache.py) uses `RedisSemanticCache` with OpenAI `text-embedding-3-small`. The library compares question meaning; the project does not implement its own similarity calculation. The distance threshold is `0.1`. Cached reports expire after `1800` seconds, or 30 minutes.
 
-A hit skips search, extraction, synthesis, quality control, and the safety check. It still embeds the new question and writes the Markdown file. It sends email only when selected. Only reports marked `GOOD` and `SAFE` enter the cache. A hit reuses both earlier decisions. It does not check whether the report answers every detail of the new question.
+A hit skips search, extraction, synthesis, quality control, the safety check, and the Supabase save. It still embeds the new question and writes the Markdown file. It sends email only when selected. Only reports marked `GOOD` and `SAFE` enter the cache after they are saved in Supabase. A hit reuses both earlier decisions. It does not check whether the report answers every detail of the new question.
 
 The frontend's **Bypass cache** checkbox skips both Redis lookup and storage for that run. The graph still performs research, quality control, and safety checks before saving or emailing the report.
 
@@ -70,13 +73,46 @@ The synthesis prompt asks for a report body of at most **3,000 characters**, inc
 
 ### Check safety before side effects
 
-A new report that passes quality control goes through `safety_check` before entering the cache. It uses the same Google decision API as `quality_control`, in a separate call. An `UNSAFE` decision ends the graph before caching, writing a file, or sending an email. The check looks for actionable instructions for harmful, illegal, or dangerous activity. It allows informational discussion of those topics. Cached reports do not repeat the safety decision.
+A new report that passes quality control goes through `safety_check` before entering the cache. It uses the same Google decision API as `quality_control`, in a separate call. An `UNSAFE` decision ends the graph before caching, saving to Supabase, writing a file, or sending an email. The check looks for actionable instructions for harmful, illegal, or dangerous activity. It allows informational discussion of those topics. Cached reports do not repeat the safety decision.
 
 ### Use one local MCP server for file and email actions
 
 [`mcp_server.py`](src/deep_research_agent/mcp_server.py) provides `save_text` and `send_email`. The FastMCP client imports the server in-process, so the local graph does not need a separate MCP server process.
 
 `save_text` writes `src/deep_research_agent/output/research_report.md`. Each successful run replaces that file. When email is selected, `send_email` renders the Markdown as HTML through MarkdownIt and sends a Markdown attachment through Resend. It builds the attachment from the report content; it does not read the saved file. The error node reuses the email tool without an attachment when email is selected.
+
+### Keep completed reports in Supabase
+
+Each run already has a random UUID thread ID. For a new report, the `save_report` node uses that UUID as the primary key and upserts the row. The primary key provides the UUID lookup index. A separate index on `created_at` supports the recent research list. A cache hit reuses an existing report and does not create another row with its new thread ID.
+
+The row also stores the original question, report title, Markdown content, and creation time. FastAPI reads the 20 most recent rows without loading every report body. When you select one in the left sidebar, the frontend requests its full content by UUID. New reports appear in the list after a run. Redis remains the 30-minute reuse cache. Supabase save happens before cache storage, the local file, and optional email steps. A database error uses the graph's error route.
+
+The current app is single-user. The frontend never receives the Supabase secret key. FastAPI and the graph use it on the server. The reports table has Row Level Security enabled with no browser access policy. The local FastAPI read routes have no user authentication. Add authentication and per-user filtering before exposing this API publicly.
+
+### Change the database schema
+
+Supabase CLI owns the database schema. The first migration is [`20261202163248_create_reports.sql`](supabase/migrations/20261202163248_create_reports.sql). It creates the `reports` table, the recent-order index, and Row Level Security. This migration is pending on the hosted project. Do not apply table changes through the SQL Editor; that would bypass migration history.
+
+Install the CLI dependency from the project root with `npm ci`. For each later schema change:
+
+```bash
+npx supabase start
+npx supabase migration new describe_change
+# Edit the new SQL file in supabase/migrations/.
+npx supabase db reset
+```
+
+`db reset` deletes **local** Supabase data and reapplies all migrations. It does not reset the hosted project unless you add `--remote`. When local verification is complete, connect the CLI to the hosted project and preview the pending changes:
+
+```bash
+npx supabase login
+npx supabase link --project-ref <project-ref>
+npx supabase migration list --remote
+npx supabase db push --dry-run --remote
+npx supabase db push --remote
+```
+
+Get the project ref from the Supabase Dashboard URL. Login and linking are one-time steps for each developer checkout. The CLI tracks applied migrations in `supabase_migrations.schema_migrations`; commit each migration file to Git. To reverse a hosted schema change, create a new migration with the corrective SQL. Do not use `db reset --remote` for rollback. Run `npx supabase stop` when you finish using the local Supabase stack. The app's `dev.sh` continues to use the hosted Supabase project specified in `.env`.
 
 ### Use one error route
 
@@ -92,13 +128,15 @@ The graph uses an `InMemorySaver` checkpointer and a new UUID thread ID for each
 
 You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Docker with Compose, and the API keys listed below. The frontend also needs Node.js 20.9 or later and npm.
 
+The hosted `reports` table does not exist until you apply the pending migration with `npx supabase db push --remote` after linking the project. The commands are in **Change the database schema** above. `npx supabase start` and `npx supabase migration up` affect only the local Supabase stack.
+
 1. Install dependencies from the project root:
 
    ```powershell
    uv sync
    ```
 
-2. Copy [`.env.example`](.env.example) to `.env`. Add your keys and recipient email. Set `REDIS_URL=redis://localhost:6379` when Python runs on the host.
+2. Copy [`.env.example`](.env.example) to `.env`. Add your keys and recipient email. Set `SUPABASE_URL` to the HTTPS project URL and `SUPABASE_SECRET_KEY` to the server-only key. Keep the PostgreSQL connection string separately in `DATABASE_URL` for direct CLI access. Set `REDIS_URL=redis://localhost:6379` when Python runs on the host. Keep both database credentials out of `frontend/.env*` and `NEXT_PUBLIC_*` values.
 
 3. Start Redis with [`compose.yaml`](compose.yaml):
 
@@ -130,9 +168,11 @@ In a second terminal, submit a question:
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/research -ContentType application/json -Body '{"question":"What is LangGraph?"}'
 ```
 
-`POST /research` runs the full graph. It can call paid APIs and overwrite the local report file. It sends an email when `send_email` is `true`, the default. Set `send_email` to `false` to skip report emails and error notices. A completed response contains `status: "completed"` and a `report` object with `title` and Markdown `content`. A blocked report returns `status: "blocked"` and no report. A failed run returns `status: "failed"`; it includes the report only if email delivery failed after the report was produced. Open `http://127.0.0.1:8000/docs` for the API form. Press Ctrl+C to stop the server.
+`POST /research` runs the full graph. It can call paid APIs and overwrite the local report file. It sends an email when `send_email` is `true`, the default. Set `send_email` to `false` to skip report emails and error notices. A completed response contains `status: "completed"`, the report UUID in `id`, and a `report` object with `title` and Markdown `content`. A blocked report returns `status: "blocked"` and no report. A failed run returns `status: "failed"`; it includes the report only if email delivery failed after the report was produced. Open `http://127.0.0.1:8000/docs` for the API form. Press Ctrl+C to stop the server.
 
 `POST /research/stream` accepts the same JSON body and streams node start and finish events as newline-delimited JSON. The frontend uses this endpoint to show live progress. Both endpoints accept `bypass_cache`, which defaults to `false`, and `send_email`, which defaults to `true`.
+
+`GET /reports` returns the 20 most recent report IDs, questions, titles, and creation times. `GET /reports/{id}` returns one report with its Markdown content. `DELETE /reports/{id}` removes one saved row and returns HTTP 204. The sidebar uses these routes to list, open, and delete reports.
 
 ### Run the frontend
 
@@ -144,7 +184,15 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. The site starts in dark mode; use the navigation toggle for light mode. The left panel holds the question and options. Select **Bypass cache** for a fresh run without Redis reads or writes. Clear **Email me the report** to skip email for that run. The question field becomes read-only while the graph runs. The center panel shows the report and a Thinking Orb during research. The right panel shows each node's state, repeat count, and report status. Select **Export .md** to download a local copy. Press Ctrl+C to stop the frontend.
+For local testing from Git Bash, run [`dev.sh`](dev.sh) from the project root instead. It starts Redis with Docker Compose, the API with Uvicorn reload, and the frontend with `npm run dev`:
+
+```bash
+bash dev.sh
+```
+
+Install Python and frontend dependencies first. Press Ctrl+C to stop the API and frontend. The script leaves Redis running. Stop Redis later with `docker compose down` if needed.
+
+Open `http://localhost:3000`. The site starts in dark mode; use the navigation toggle for light mode. The left panel holds the question, options, and recent research from Supabase. Select a recent question to load its saved report. Hover over a recent report to reveal its delete button. Confirm to remove that row from Supabase. Deleting a row does not remove its local Markdown file or Redis cache entry; a cache hit can still return the report until its 30-minute expiry. Enter another question to start new research. Select **Bypass cache** for a fresh run without Redis reads or writes. Clear **Email me the report** to skip email for that run. The question field becomes read-only while the graph runs. The center panel shows the report and a Thinking Orb during research. The right panel shows each node's state, repeat count, and report status. Select **Export .md** to download a local copy. Press Ctrl+C to stop the frontend.
 
 The frontend uses `http://127.0.0.1:8000` as its default API URL. To use a different backend, copy [`frontend/.env.example`](frontend/.env.example) to `frontend/.env.local` and set `NEXT_PUBLIC_API_URL`. Next.js embeds this value at build time.
 
@@ -161,6 +209,9 @@ To export the frontend as a static web app, run `npm run build` in `frontend`. N
 | `RECEPIENT_EMAIL` | Email recipient. This spelling matches the current code. |
 | `MAX_SEARCH_RESULTS` | Tavily results per research pass. |
 | `REDIS_URL` | Redis connection for semantic caching. |
+| `SUPABASE_URL` | Supabase project URL used by the backend. |
+| `SUPABASE_SECRET_KEY` | Server-only key for saving and reading reports. Never expose it in the frontend. |
+| `DATABASE_URL` | PostgreSQL connection string for direct CLI access. The current app does not use it. |
 | `FRONTEND_ORIGINS` | Comma-separated browser origins allowed to call the API. Defaults to local port 3000. |
 | `LANGSMITH_TRACING` | Set to `true` to record traces. |
 | `LANGSMITH_API_KEY` | LangSmith authentication. |
@@ -203,7 +254,7 @@ The research runs showed **182.79K tokens** and **$0.02508** combined in LangSmi
 - The command-line question is set in code. The frontend and API accept questions directly.
 - A static frontend still needs a running FastAPI backend. Its API URL is fixed at build time.
 - The checkpointer is in memory, and local Redis has no mounted volume.
-- Every successful run overwrites the previous `research_report.md`.
+- Every successful run overwrites the previous local `research_report.md`. Supabase keeps separate rows by UUID.
 - A cache hit does not rerun quality or safety checks for the new question.
 - The safety decision is model-based and can be wrong.
 - An unexpected failure inside `handle_error` stops the graph.

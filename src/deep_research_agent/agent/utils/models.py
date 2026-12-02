@@ -19,8 +19,20 @@ class ResearchRequest(BaseModel):
 
 
 class ResearchResponse(BaseModel):
+    id: str | None = None
     status: Literal["completed", "failed", "blocked"]
     report: ResearchReport | None = None
     error: str | None = None
     cache_status: str | None = None
     email_status: str | None = None
+
+
+class RecentReport(BaseModel):
+    id: str
+    question: str
+    title: str
+    created_at: str
+
+
+class StoredReport(RecentReport):
+    content: str

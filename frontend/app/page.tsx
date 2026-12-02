@@ -17,6 +17,7 @@ const STEPS = [
   { id: 'rewrite_prompt', label: 'Improve prompt' },
   { id: 'safety_check', label: 'Safety check' },
   { id: 'cache_store', label: 'Cache report' },
+  { id: 'save_report', label: 'Save report' },
   { id: 'save_file', label: 'Save file' },
   { id: 'email_report', label: 'Send email' },
   { id: 'handle_error', label: 'Handle error' },
@@ -33,6 +34,7 @@ const ORB_STATES = {
   rewrite_prompt: 'weaving',
   safety_check: 'solving',
   cache_store: 'connecting',
+  save_report: 'shaping',
   save_file: 'shaping',
   email_report: 'connecting',
   handle_error: 'working',
@@ -42,12 +44,16 @@ type NodeStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
 type NodeProgress = { status: NodeStatus; runs: number };
 
 type ResearchResponse = {
+  id: string | null;
   status: 'completed' | 'failed' | 'blocked';
   report: { title: string; content: string } | null;
   error: string | null;
   cache_status: string | null;
   email_status: string | null;
 };
+
+type RecentReport = { id: string; question: string; title: string; created_at: string };
+type StoredReport = RecentReport & { content: string };
 
 type StreamEvent =
   | { type: 'node'; node: string; status: 'running' | 'completed' | 'failed' }
@@ -84,8 +90,82 @@ export default function Home() {
   const [progress, setProgress] = useState(initialProgress);
   const [result, setResult] = useState<ResearchResponse | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [recentReports, setRecentReports] = useState<RecentReport[]>([]);
+  const [recentError, setRecentError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletingReportId, setDeletingReportId] = useState<string | null>(null);
+  const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
+  const [viewingSavedReport, setViewingSavedReport] = useState(false);
 
   useEffect(() => setThemeMounted(true), []);
+
+  useEffect(() => {
+    void refreshRecentReports();
+  }, []);
+
+  async function refreshRecentReports() {
+    try {
+      const response = await fetch(`${API_URL}/reports`);
+      if (!response.ok) {
+        const message =
+          response.status === 503
+            ? ((await response.json()) as { detail: string }).detail
+            : 'Recent reports are unavailable.';
+        throw new Error(message);
+      }
+      setRecentReports((await response.json()) as RecentReport[]);
+      setRecentError(null);
+    } catch (error) {
+      setRecentError(error instanceof Error ? error.message : 'Recent reports are unavailable.');
+    }
+  }
+
+  async function openRecentReport(id: string) {
+    if (isProcessing) return;
+    try {
+      const response = await fetch(`${API_URL}/reports/${encodeURIComponent(id)}`);
+      if (!response.ok) throw new Error(`The API returned HTTP ${response.status}.`);
+      const saved = (await response.json()) as StoredReport;
+      setQuestion(saved.question);
+      setSelectedReportId(saved.id);
+      setViewingSavedReport(true);
+      setResult({
+        id: saved.id,
+        status: 'completed',
+        report: { title: saved.title, content: saved.content },
+        error: null,
+        cache_status: null,
+        email_status: null,
+      });
+      setProgress(initialProgress());
+      setConnectionError(null);
+    } catch (error) {
+      setConnectionError(error instanceof Error ? error.message : 'Could not load the saved report.');
+    }
+  }
+
+  async function deleteRecentReport(saved: RecentReport) {
+    if (isProcessing || deletingReportId || !window.confirm(`Delete the saved report for "${saved.question}"?`)) return;
+
+    setDeletingReportId(saved.id);
+    setDeleteError(null);
+    try {
+      const response = await fetch(`${API_URL}/reports/${encodeURIComponent(saved.id)}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error(`Could not delete the report. The API returned HTTP ${response.status}.`);
+
+      setRecentReports((current) => current.filter((report) => report.id !== saved.id));
+      if (selectedReportId === saved.id) {
+        setSelectedReportId(null);
+        setViewingSavedReport(false);
+        setResult(null);
+        setProgress(initialProgress());
+      }
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Could not delete the report.');
+    } finally {
+      setDeletingReportId(null);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -96,6 +176,8 @@ export default function Home() {
     setResult(null);
     setConnectionError(null);
     setProgress(initialProgress());
+    setSelectedReportId(null);
+    setViewingSavedReport(false);
 
     let receivedResult = false;
 
@@ -141,6 +223,8 @@ export default function Home() {
         if (update.type === 'result') {
           receivedResult = true;
           setResult(update.data);
+          setSelectedReportId(update.data.id);
+          if (update.data.id) void refreshRecentReports();
           setProgress(
             (current) =>
               Object.fromEntries(
@@ -331,6 +415,55 @@ export default function Home() {
             </div>
           </form>
 
+          <section className="recent-research" aria-labelledby="recent-research-heading">
+            <h2 id="recent-research-heading">Recent research</h2>
+            {deleteError && (
+              <p className="recent-delete-error" role="alert">
+                {deleteError}
+              </p>
+            )}
+            {recentError ? (
+              <p>{recentError}</p>
+            ) : recentReports.length === 0 ? (
+              <p>No saved reports yet.</p>
+            ) : (
+              <ul>
+                {recentReports.map((saved) => (
+                  <li key={saved.id} className="recent-report-item">
+                    <button
+                      type="button"
+                      className={`recent-report-open ${selectedReportId === saved.id ? 'selected' : ''}`}
+                      onClick={() => void openRecentReport(saved.id)}
+                      disabled={isProcessing || deletingReportId === saved.id}
+                      title={saved.question}
+                      aria-current={selectedReportId === saved.id ? 'page' : undefined}
+                    >
+                      {saved.question}
+                    </button>
+                    <button
+                      type="button"
+                      className="recent-report-delete"
+                      onClick={() => void deleteRecentReport(saved)}
+                      disabled={isProcessing || deletingReportId !== null}
+                      aria-label={`Delete report: ${saved.question}`}
+                      title={`Delete report: ${saved.question}`}
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 16 16" fill="none">
+                        <path
+                          d="M3 4.5h10M6 4.5v-2h4v2M4.5 4.5l.5 9h6l.5-9M6.5 7v4M9.5 7v4"
+                          stroke="currentColor"
+                          strokeWidth="1.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
           <p className="footnote">Reports are saved automatically.</p>
         </aside>
 
@@ -426,73 +559,81 @@ export default function Home() {
                     : 'Ready to start'}
             </p>
           </div>
-          <div
-            className={`execution-progress ${connectionError ? 'connection-error' : (result?.status ?? '')}`}
-            role="progressbar"
-            aria-label="Agent progress"
-            aria-valuenow={Math.round(progressPercent)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <span style={{ width: `${progressPercent}%` }} />
-          </div>
-          <ol className="step-list">
-            {STEPS.map(({ id, label }) => {
-              const node = progress[id];
-              return (
-                <li className={`step step-${node.status}`} key={id}>
-                  <span className="step-icon" aria-hidden="true">
-                    {node.status === 'completed' ? (
-                      <svg viewBox="0 0 16 16" fill="none">
-                        <path
-                          d="m3.5 8 3 3 6-6"
-                          stroke="currentColor"
-                          strokeWidth="1.6"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    ) : node.status === 'failed' ? (
-                      <svg viewBox="0 0 16 16" fill="none">
-                        <path
-                          d="M8 3.25v5.25M8 11.75h.01"
-                          stroke="currentColor"
-                          strokeWidth="1.7"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                    ) : node.status === 'skipped' ? (
-                      <svg viewBox="0 0 16 16" fill="none">
-                        <path d="M4 8h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                      </svg>
-                    ) : (
-                      ''
-                    )}
-                  </span>
-                  <span className="step-name">{label}</span>
-                  {node.runs > 1 && <span className="step-runs">×{node.runs}</span>}
-                  <span className="step-status">{statusLabel(node.status)}</span>
-                </li>
-              );
-            })}
-          </ol>
-          <div className="execution-meta">
-            <h3>Report status</h3>
-            <dl>
-              <div>
-                <dt>Cache</dt>
-                <dd>{result?.cache_status ?? 'Pending'}</dd>
+          {viewingSavedReport ? (
+            <p className="saved-report-note">
+              This report is from recent research. Live activity is available during a new run.
+            </p>
+          ) : (
+            <>
+              <div
+                className={`execution-progress ${connectionError ? 'connection-error' : (result?.status ?? '')}`}
+                role="progressbar"
+                aria-label="Agent progress"
+                aria-valuenow={Math.round(progressPercent)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <span style={{ width: `${progressPercent}%` }} />
               </div>
-              <div>
-                <dt>File</dt>
-                <dd>{result?.report ? 'Saved' : result ? 'Not saved' : 'Pending'}</dd>
+              <ol className="step-list">
+                {STEPS.map(({ id, label }) => {
+                  const node = progress[id];
+                  return (
+                    <li className={`step step-${node.status}`} key={id}>
+                      <span className="step-icon" aria-hidden="true">
+                        {node.status === 'completed' ? (
+                          <svg viewBox="0 0 16 16" fill="none">
+                            <path
+                              d="m3.5 8 3 3 6-6"
+                              stroke="currentColor"
+                              strokeWidth="1.6"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        ) : node.status === 'failed' ? (
+                          <svg viewBox="0 0 16 16" fill="none">
+                            <path
+                              d="M8 3.25v5.25M8 11.75h.01"
+                              stroke="currentColor"
+                              strokeWidth="1.7"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        ) : node.status === 'skipped' ? (
+                          <svg viewBox="0 0 16 16" fill="none">
+                            <path d="M4 8h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                          </svg>
+                        ) : (
+                          ''
+                        )}
+                      </span>
+                      <span className="step-name">{label}</span>
+                      {node.runs > 1 && <span className="step-runs">×{node.runs}</span>}
+                      <span className="step-status">{statusLabel(node.status)}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+              <div className="execution-meta">
+                <h3>Report status</h3>
+                <dl>
+                  <div>
+                    <dt>Cache</dt>
+                    <dd>{result?.cache_status ?? 'Pending'}</dd>
+                  </div>
+                  <div>
+                    <dt>File</dt>
+                    <dd>{result?.report ? 'Saved' : result ? 'Not saved' : 'Pending'}</dd>
+                  </div>
+                  <div>
+                    <dt>Email</dt>
+                    <dd>{result?.email_status ?? (sendEmail ? 'Pending' : 'Off')}</dd>
+                  </div>
+                </dl>
               </div>
-              <div>
-                <dt>Email</dt>
-                <dd>{result?.email_status ?? (sendEmail ? 'Pending' : 'Off')}</dd>
-              </div>
-            </dl>
-          </div>
+            </>
+          )}
         </aside>
       </div>
     </div>

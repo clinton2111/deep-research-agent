@@ -1,10 +1,12 @@
 import json
 import os
+from uuid import UUID
 
 from dotenv import load_dotenv
 from fastmcp.exceptions import McpError, ToolError
 from langchain.messages import HumanMessage, SystemMessage
 from langchain_core.decisions import Choice
+from langchain_core.runnables import RunnableConfig
 from langchain_google_genai import GoogleGenAIClassifier
 from langchain_openai import ChatOpenAI
 from langchain_tavily import TavilyExtract, TavilySearch
@@ -13,6 +15,7 @@ from deep_research_agent.agent.utils.templates import (
     REWRITE_SYSTEM_PROMPT,
     REWRITE_USER_PROMPT,
 )
+from deep_research_agent.reports import save_report as store_completed_report
 
 from .cache import lookup_report, store_report
 from .models import ResearchReport
@@ -283,6 +286,17 @@ async def save_file(state: State) -> dict[str, object]:
     print("[save_file] start")
     await call_mcp_tool("save_text", {"content": state["final_report"]["content"]})
     print("[save_file] end")
+    return {}
+
+
+def save_report(state: State, config: RunnableConfig) -> dict[str, object]:
+    """Store the approved report under this run's thread ID."""
+
+    print("[save_report] start")
+    report_id = UUID(config["configurable"]["thread_id"])
+    report = ResearchReport.model_validate(state["final_report"])
+    store_completed_report(report_id, state["original_question"], report)
+    print("[save_report] end")
     return {}
 
 

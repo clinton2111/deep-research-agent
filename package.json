@@ -1,0 +1,7 @@
+{
+  "name": "deep-research-agent-tools",
+  "private": true,
+  "devDependencies": {
+    "supabase": "^3.5.0"
+  }
+}

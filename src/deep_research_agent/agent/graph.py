@@ -16,6 +16,7 @@ from deep_research_agent.agent.utils.nodes import (
     rewrite_prompt,
     safety_check,
     save_file,
+    save_report,
     synthesis,
 )
 from deep_research_agent.agent.utils.state import MAX_RETRIES, InputState, State
@@ -46,6 +47,7 @@ builder.add_node("quality_control", quality_control, error_handler=route_node_er
 builder.add_node("safety_check", safety_check, error_handler=route_node_error)
 builder.add_node("rewrite_prompt", rewrite_prompt, error_handler=route_node_error)
 builder.add_node("save_file", save_file, error_handler=route_node_error)
+builder.add_node("save_report", save_report, error_handler=route_node_error)
 builder.add_node("email_report", email_report, error_handler=route_node_error)
 builder.add_node("handle_error", handle_error)
 
@@ -65,12 +67,14 @@ def quality_check_route(
     return "rewrite_prompt"
 
 
-def safety_route(state: State) -> Literal["cache_store", "save_file", "__end__"]:
+def safety_route(state: State) -> Literal["save_report", "__end__"]:
     if state["safety_decision"] != "SAFE":
         return END
-    if state.get("bypass_cache", False):
-        return "save_file"
-    return "cache_store"
+    return "save_report"
+
+
+def save_route(state: State) -> Literal["cache_store", "save_file"]:
+    return "save_file" if state.get("bypass_cache", False) else "cache_store"
 
 
 def email_route(state: State) -> Literal["email_report", "__end__"]:
@@ -85,6 +89,7 @@ builder.add_edge("synthesis", "quality_control")
 builder.add_conditional_edges("quality_control", quality_check_route)
 builder.add_conditional_edges("safety_check", safety_route)
 builder.add_edge("rewrite_prompt", "research")
+builder.add_conditional_edges("save_report", save_route)
 builder.add_edge("cache_store", "save_file")
 builder.add_conditional_edges("save_file", email_route)
 builder.add_edge("email_report", END)
