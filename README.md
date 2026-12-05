@@ -91,28 +91,28 @@ The current app is single-user. The frontend never receives the Supabase secret 
 
 ### Change the database schema
 
-Supabase CLI owns the database schema. The first migration is [`20261202163248_create_reports.sql`](supabase/migrations/20261202163248_create_reports.sql). It creates the `reports` table, the recent-order index, and Row Level Security. This migration is pending on the hosted project. Do not apply table changes through the SQL Editor; that would bypass migration history.
+Supabase CLI owns the database schema. [`20261202163248_create_reports.sql`](supabase/migrations/20261202163248_create_reports.sql) creates the reports table. [`20261205081551_checkpoints.sql`](supabase/migrations/20261205081551_checkpoints.sql) creates the LangGraph checkpoint tables and records package migration versions 0 through 9. The project pins `langgraph-checkpoint-postgres` to version 3.2.1 to match that schema. Do not apply table changes through the SQL Editor; that would bypass migration history.
 
-Install the CLI dependency from the project root with `npm ci`. For each later schema change:
+Install the CLI dependency from the project root with `bun install --frozen-lockfile`. For each later schema change:
 
 ```bash
-npx supabase start
-npx supabase migration new describe_change
+bunx supabase start
+bunx supabase migration new describe_change
 # Edit the new SQL file in supabase/migrations/.
-npx supabase db reset
+bunx supabase migration up
 ```
 
 `db reset` deletes **local** Supabase data and reapplies all migrations. It does not reset the hosted project unless you add `--remote`. When local verification is complete, connect the CLI to the hosted project and preview the pending changes:
 
 ```bash
-npx supabase login
-npx supabase link --project-ref <project-ref>
-npx supabase migration list --remote
-npx supabase db push --dry-run --remote
-npx supabase db push --remote
+bunx supabase login
+bunx supabase link --project-ref <project-ref>
+bunx supabase migration list --remote
+bunx supabase db push --dry-run --remote
+bunx supabase db push --remote
 ```
 
-Get the project ref from the Supabase Dashboard URL. Login and linking are one-time steps for each developer checkout. The CLI tracks applied migrations in `supabase_migrations.schema_migrations`; commit each migration file to Git. To reverse a hosted schema change, create a new migration with the corrective SQL. Do not use `db reset --remote` for rollback. Run `npx supabase stop` when you finish using the local Supabase stack. The app's `dev.sh` continues to use the hosted Supabase project specified in `.env`.
+Get the project ref from the Supabase Dashboard URL. Login and linking are one-time steps for each developer checkout. The CLI tracks applied migrations in `supabase_migrations.schema_migrations`; commit each migration file to Git. To reverse a hosted schema change, create a new migration with the corrective SQL. Do not use `db reset --remote` for rollback. Run `bunx supabase stop` when you finish using the local Supabase stack. The app's `dev.sh` continues to use the hosted Supabase project specified in `.env`.
 
 ### Use one error route
 
@@ -122,13 +122,13 @@ LangGraph node error handlers route node exceptions to `handle_error`. The quali
 
 When enabled, LangSmith records the graph run and its nodes. The runner also prints node progress, total duration, the question, cache result, report title, quality decision, and email status.
 
-The graph uses an `InMemorySaver` checkpointer and a new UUID thread ID for each command-line run or API request. Checkpoints do not survive a process restart. Redis is separate and can hold cached reports across runs.
+The graph uses `AsyncPostgresSaver` with a new UUID thread ID for each command-line run or API request. It saves checkpoints in PostgreSQL before the next node starts. FastAPI keeps the checkpointer connection open for its lifetime; the command-line runner opens one for its run. The Supabase migration creates the checkpoint tables, so the app does not call the package's schema-changing `setup()` method. Redis is separate and can hold cached reports across runs. The app does not yet expose a way to resume an interrupted run by thread ID.
 
 ## Run locally
 
-You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Docker with Compose, and the API keys listed below. The frontend also needs Node.js 20.9 or later and npm.
+You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Docker with Compose, [Bun](https://bun.sh/docs/installation) 1.3.6, Node.js 20.9 or later, and the API keys listed below. Bun manages dependencies and runs scripts; Next.js uses Node.js at runtime.
 
-The hosted `reports` table does not exist until you apply the pending migration with `npx supabase db push --remote` after linking the project. The commands are in **Change the database schema** above. `npx supabase start` and `npx supabase migration up` affect only the local Supabase stack.
+Apply the `reports` and `checkpoints` migrations to the database you use before starting the API. The commands are in **Change the database schema** above. `bunx supabase start` and `bunx supabase migration up` affect only the local Supabase stack.
 
 1. Install dependencies from the project root:
 
@@ -136,7 +136,7 @@ The hosted `reports` table does not exist until you apply the pending migration 
    uv sync
    ```
 
-2. Copy [`.env.example`](.env.example) to `.env`. Add your keys and recipient email. Set `SUPABASE_URL` to the HTTPS project URL and `SUPABASE_SECRET_KEY` to the server-only key. Keep the PostgreSQL connection string separately in `DATABASE_URL` for direct CLI access. Set `REDIS_URL=redis://localhost:6379` when Python runs on the host. Keep both database credentials out of `frontend/.env*` and `NEXT_PUBLIC_*` values.
+2. Copy [`.env.example`](.env.example) to `.env`. Add your keys and recipient email. Set `SUPABASE_URL` to the HTTPS project URL and `SUPABASE_SECRET_KEY` to the server-only key. Set `DATABASE_URL` to a PostgreSQL connection string for the database with the checkpoint migration. Set `REDIS_URL=redis://localhost:6379` when Python runs on the host. Keep both database credentials out of `frontend/.env*` and `NEXT_PUBLIC_*` values.
 
 3. Start Redis with [`compose.yaml`](compose.yaml):
 
@@ -180,11 +180,11 @@ Keep the API and Redis running. In a second terminal, run:
 
 ```powershell
 cd frontend
-npm install
-npm run dev
+bun install --frozen-lockfile
+bun run dev
 ```
 
-For local testing from Git Bash, run [`dev.sh`](dev.sh) from the project root instead. It starts Redis with Docker Compose, the API with Uvicorn reload, and the frontend with `npm run dev`:
+For local testing from Git Bash, run [`dev.sh`](dev.sh) from the project root instead. It starts Redis with Docker Compose, the API with Uvicorn reload, and the frontend with `bun run dev`:
 
 ```bash
 bash dev.sh
@@ -196,7 +196,7 @@ Open `http://localhost:3000`. The site starts in dark mode; use the navigation t
 
 The frontend uses `http://127.0.0.1:8000` as its default API URL. To use a different backend, copy [`frontend/.env.example`](frontend/.env.example) to `frontend/.env.local` and set `NEXT_PUBLIC_API_URL`. Next.js embeds this value at build time.
 
-To export the frontend as a static web app, run `npm run build` in `frontend`. Next.js writes the site to `frontend/out`. Serve that folder with a static file server. The browser still needs access to the FastAPI backend. Set `FRONTEND_ORIGINS` in the backend `.env` to the static site's origin so the browser may call the API.
+To export the frontend as a static web app, run `bun run build` in `frontend`. Next.js writes the site to `frontend/out`. Serve that folder with a static file server. The browser still needs access to the FastAPI backend. Set `FRONTEND_ORIGINS` in the backend `.env` to the static site's origin so the browser may call the API.
 
 ### Environment variables
 
@@ -211,7 +211,7 @@ To export the frontend as a static web app, run `npm run build` in `frontend`. N
 | `REDIS_URL` | Redis connection for semantic caching. |
 | `SUPABASE_URL` | Supabase project URL used by the backend. |
 | `SUPABASE_SECRET_KEY` | Server-only key for saving and reading reports. Never expose it in the frontend. |
-| `DATABASE_URL` | PostgreSQL connection string for direct CLI access. The current app does not use it. |
+| `DATABASE_URL` | PostgreSQL connection string used by the LangGraph checkpointer. Required by the API and command-line runner. |
 | `FRONTEND_ORIGINS` | Comma-separated browser origins allowed to call the API. Defaults to local port 3000. |
 | `LANGSMITH_TRACING` | Set to `true` to record traces. |
 | `LANGSMITH_API_KEY` | LangSmith authentication. |
@@ -253,7 +253,7 @@ The research runs showed **182.79K tokens** and **$0.02508** combined in LangSmi
 
 - The command-line question is set in code. The frontend and API accept questions directly.
 - A static frontend still needs a running FastAPI backend. Its API URL is fixed at build time.
-- The checkpointer is in memory, and local Redis has no mounted volume.
+- PostgreSQL stores checkpoints, but the app has no resume endpoint or automatic recovery worker. Local Redis has no mounted volume.
 - Every successful run overwrites the previous local `research_report.md`. Supabase keeps separate rows by UUID.
 - A cache hit does not rerun quality or safety checks for the new question.
 - The safety decision is model-based and can be wrong.

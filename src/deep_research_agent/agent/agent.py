@@ -2,7 +2,7 @@ import asyncio
 from time import perf_counter
 from uuid import uuid4
 
-from .graph import graph
+from .graph import open_graph
 from .utils.state import InputState
 
 
@@ -14,11 +14,12 @@ async def main() -> None:
     }
 
     config = {"configurable": {"thread_id": str(uuid4())}}
-    start_time = perf_counter()
-    try:
-        result = await graph.ainvoke(initial_state, config=config)
-    finally:
-        print(f"Graph duration: {perf_counter() - start_time:.2f} seconds")
+    async with open_graph() as graph:
+        start_time = perf_counter()
+        try:
+            result = await graph.ainvoke(initial_state, config=config, durability="sync")
+        finally:
+            print(f"Graph duration: {perf_counter() - start_time:.2f} seconds")
     print(f"Question: {question}")
     print(f"Cache: {result.get('cache_status', 'unavailable')}")
     report = result.get("final_report")

@@ -1,8 +1,13 @@
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Literal
 
-from langgraph.checkpoint.memory import InMemorySaver
+from dotenv import load_dotenv
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.errors import NodeError
 from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
 from deep_research_agent.agent.utils.nodes import (
@@ -95,6 +100,16 @@ builder.add_conditional_edges("save_file", email_route)
 builder.add_edge("email_report", END)
 builder.add_edge("handle_error", END)
 
-graph = builder.compile(checkpointer=InMemorySaver())
 
-# graph.get_graph().draw_mermaid_png(output_file_path="graph.png")
+@asynccontextmanager
+async def open_graph() -> AsyncIterator[CompiledStateGraph]:
+    """Keep the PostgreSQL checkpointer open while the graph runs."""
+
+    load_dotenv()
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("DATABASE_URL is required for PostgreSQL checkpointing.")
+
+    # Supabase migrations own the checkpoint tables; setup() would change the schema.
+    async with AsyncPostgresSaver.from_conn_string(database_url) as checkpointer:
+        yield builder.compile(checkpointer=checkpointer)

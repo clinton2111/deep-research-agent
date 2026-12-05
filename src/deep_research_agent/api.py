@@ -1,15 +1,16 @@
 import json
 import os
 from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from postgrest.exceptions import APIError
 
-from deep_research_agent.agent.graph import graph
+from deep_research_agent.agent.graph import open_graph
 from deep_research_agent.agent.utils.models import (
     RecentReport,
     ResearchReport,
@@ -20,7 +21,15 @@ from deep_research_agent.agent.utils.models import (
 from deep_research_agent.agent.utils.state import InputState
 from deep_research_agent.reports import delete_report, get_report, list_reports
 
-app = FastAPI(title="Deep Research Agent")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async with open_graph() as graph:
+        app.state.graph = graph
+        yield
+
+
+app = FastAPI(title="Deep Research Agent", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -146,25 +155,33 @@ def delete_report_by_id(report_id: UUID) -> Response:
 
 
 @app.post("/research", response_model=ResearchResponse)
-async def research(request: ResearchRequest) -> ResearchResponse:
+async def research(request: ResearchRequest, http_request: Request) -> ResearchResponse:
     question = _question(request)
     initial_state = _initial_state(question, request.bypass_cache, request.send_email)
     report_id = uuid4()
     config = {"configurable": {"thread_id": str(report_id)}}
-    result = await graph.ainvoke(initial_state, config=config)
+    result = await http_request.app.state.graph.ainvoke(
+        initial_state, config=config, durability="sync"
+    )
     return _response(result, report_id)
 
 
 @app.post("/research/stream")
-async def research_stream(request: ResearchRequest) -> StreamingResponse:
+async def research_stream(request: ResearchRequest, http_request: Request) -> StreamingResponse:
     question = _question(request)
     initial_state = _initial_state(question, request.bypass_cache, request.send_email)
     report_id = uuid4()
     config = {"configurable": {"thread_id": str(report_id)}}
 
+    graph = http_request.app.state.graph
+
     async def events() -> AsyncIterator[str]:
         async for part in graph.astream(
-            initial_state, config=config, stream_mode="tasks", version="v2"
+            initial_state,
+            config=config,
+            stream_mode="tasks",
+            version="v2",
+            durability="sync",
         ):
             if part["type"] != "tasks" or part["ns"]:
                 continue
