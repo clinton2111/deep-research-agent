@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="1900" viewBox="0 0 1700 1900" role="img" aria-labelledby="title desc">
+  <title id="title">Research agent workflow</title>
+  <desc id="desc">A question enters cache lookup. A cache hit proceeds to file save. A miss goes through research, extraction, synthesis, quality control, safety check, report save, optional cache storage, file save, optional email, and end. Bad quality can rewrite the search prompt and retry. Failed retries and node exceptions go to error handling. Unsafe reports end without saving.</desc>
+  <defs>
+    <pattern id="paper" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M0 24 L24 0" stroke="#e9e5dc" stroke-width="1" opacity=".34"/></pattern>
+    <marker id="arrow" markerWidth="13" markerHeight="13" refX="7" refY="6.5" orient="auto"><path d="M2 2 L11 6.5 L2 11" fill="none" stroke="#41444b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <style>
+      .line{fill:none;stroke:#41444b;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;marker-end:url(#arrow)}
+      .skip{stroke-dasharray:9 7}
+      .box{stroke:#41444b;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+      .ghost{fill:none;stroke:#41444b;stroke-width:1.5;opacity:.3}
+      .title{font:700 44px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#30343b}
+      .label{font:700 26px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#30343b;text-anchor:middle}
+      .small{font:19px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#30343b;text-anchor:middle}
+      .edge{font:20px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#4c5156;text-anchor:middle}
+      .note{font:21px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#4c5156}
+    </style>
+  </defs>
+  <rect width="1700" height="1900" fill="#fffdf8"/>
+  <rect width="1700" height="1900" fill="url(#paper)"/>
+  <path d="M29 31 Q425 19 841 29 Q1270 20 1670 33 L1671 1869 Q1240 1882 847 1870 Q410 1883 30 1867 Z" fill="none" stroke="#55575b" stroke-width="2.5" opacity=".5"/>
+  <text x="70" y="96" class="title">Research agent workflow</text>
+  <path d="M70 114 Q325 118 607 111" fill="none" stroke="#a9d5ac" stroke-width="9" stroke-linecap="round" opacity=".7"/>
+
+  <path class="line" d="M800 230 C799 246 802 262 800 273"/>
+  <path class="line skip" d="M650 185 L550 185 L550 400 L700 400 L700 418"/>
+  <path class="line" d="M800 375 C799 397 801 409 800 418"/>
+  <path class="line" d="M800 520 C799 541 801 553 800 563"/>
+  <path class="line" d="M800 665 C799 686 801 699 800 708"/>
+  <path class="line" d="M800 810 C799 830 801 843 800 853"/>
+  <path class="line" d="M800 955 C799 977 801 989 800 998"/>
+  <path class="line" d="M800 1100 C799 1122 801 1134 800 1143"/>
+  <path class="line" d="M800 1245 C799 1267 801 1279 800 1288"/>
+  <path class="line" d="M800 1390 C799 1412 801 1424 800 1433"/>
+  <path class="line" d="M800 1535 C799 1556 801 1569 800 1578"/>
+  <path class="line" d="M800 1680 C799 1703 801 1719 800 1738"/>
+
+  <path class="line" d="M650 910 C554 908 503 913 412 910"/>
+  <path class="line" d="M250 865 C250 668 268 475 638 475"/>
+  <path class="line" d="M950 910 C1056 910 1126 910 1238 910"/>
+  <path class="line" d="M1550 910 L1620 910 L1620 1860 L800 1860 L800 1852"/>
+  <path class="line" d="M1400 810 C1399 826 1401 843 1400 853"/>
+  <path class="line" d="M950 1055 L1180 1055 L1180 1795 L962 1795"/>
+  <path class="line" d="M650 1200 L560 1200 L560 1490 L638 1490"/>
+  <path class="line" d="M950 330 L1080 330 L1080 1490 L962 1490"/>
+  <path class="line" d="M650 1510 L520 1510 L520 1795 L638 1795"/>
+  <text x="1055" y="315" class="edge">cache hit</text>
+  <text x="490" y="329" class="edge">cache off / bypass</text>
+  <text x="855" y="411" class="edge">miss</text>
+  <text x="514" y="887" class="edge">BAD + retries</text>
+  <text x="1081" y="889" class="edge">retry limit</text>
+  <text x="877" y="989" class="edge">GOOD</text>
+  <text x="1085" y="1031" class="edge">UNSAFE</text>
+  <text x="879" y="1134" class="edge">SAFE</text>
+  <text x="886" y="1277" class="edge">cache on</text>
+  <text x="539" y="1320" class="edge">cache off</text>
+  <text x="443" y="1650" class="edge">email off</text>
+  <text x="906" y="1570" class="edge">email on</text>
+
+  <g transform="rotate(-.4 800 185)"><rect class="ghost" x="653" y="143" width="300" height="90" rx="22"/><rect class="box" x="650" y="140" width="300" height="90" rx="22" fill="#dceeff"/><text class="label" x="800" y="195">Question</text></g>
+  <g transform="rotate(.4 800 330)"><rect class="ghost" x="653" y="288" width="300" height="90" rx="22"/><rect class="box" x="650" y="285" width="300" height="90" rx="22" fill="#e3f4df"/><text class="label" x="800" y="340">cache_lookup</text></g>
+  <g transform="rotate(-.5 800 475)"><rect class="ghost" x="653" y="433" width="300" height="90" rx="22"/><rect class="box" x="650" y="430" width="300" height="90" rx="22" fill="#e3f4df"/><text class="label" x="800" y="485">research</text></g>
+  <g transform="rotate(.4 800 620)"><rect class="ghost" x="653" y="578" width="300" height="90" rx="22"/><rect class="box" x="650" y="575" width="300" height="90" rx="22" fill="#e3f4df"/><text class="label" x="800" y="630">extract</text></g>
+  <g transform="rotate(-.4 800 765)"><rect class="ghost" x="653" y="723" width="300" height="90" rx="22"/><rect class="box" x="650" y="720" width="300" height="90" rx="22" fill="#dceeff"/><text class="label" x="800" y="775">synthesis</text></g>
+  <g transform="rotate(.5 800 910)"><rect class="ghost" x="653" y="868" width="300" height="90" rx="22"/><rect class="box" x="650" y="865" width="300" height="90" rx="22" fill="#ffe7d2"/><text class="label" x="800" y="920">quality_control</text></g>
+  <g transform="rotate(-.4 800 1055)"><rect class="ghost" x="653" y="1013" width="300" height="90" rx="22"/><rect class="box" x="650" y="1010" width="300" height="90" rx="22" fill="#ffe7d2"/><text class="label" x="800" y="1065">safety_check</text></g>
+  <g transform="rotate(.4 800 1200)"><rect class="ghost" x="653" y="1158" width="300" height="90" rx="22"/><rect class="box" x="650" y="1155" width="300" height="90" rx="22" fill="#e9e3fa"/><text class="label" x="800" y="1210">save_report</text></g>
+  <g transform="rotate(-.5 800 1345)"><rect class="ghost" x="653" y="1303" width="300" height="90" rx="22"/><rect class="box" x="650" y="1300" width="300" height="90" rx="22" fill="#e3f4df"/><text class="label" x="800" y="1355">cache_store</text></g>
+  <g transform="rotate(.4 800 1490)"><rect class="ghost" x="653" y="1448" width="300" height="90" rx="22"/><rect class="box" x="650" y="1445" width="300" height="90" rx="22" fill="#e9e3fa"/><text class="label" x="800" y="1500">save_file</text></g>
+  <g transform="rotate(-.4 800 1635)"><rect class="ghost" x="653" y="1593" width="300" height="90" rx="22"/><rect class="box" x="650" y="1590" width="300" height="90" rx="22" fill="#e9e3fa"/><text class="label" x="800" y="1645">email_report</text></g>
+  <g transform="rotate(.4 800 1795)"><rect class="ghost" x="653" y="1753" width="300" height="90" rx="22"/><rect class="box" x="650" y="1750" width="300" height="90" rx="22" fill="#dceeff"/><text class="label" x="800" y="1805">End</text></g>
+
+  <g transform="rotate(-.5 250 910)"><rect class="ghost" x="103" y="868" width="300" height="90" rx="22"/><rect class="box" x="100" y="865" width="300" height="90" rx="22" fill="#ffe7d2"/><text class="label" x="250" y="920">rewrite_prompt</text></g>
+  <g transform="rotate(.4 1400 765)"><rect class="ghost" x="1253" y="723" width="300" height="90" rx="22"/><rect class="box" x="1250" y="720" width="300" height="90" rx="22" fill="#fbe2e0"/><text class="label" x="1400" y="773">Node exception</text></g>
+  <g transform="rotate(-.5 1400 910)"><rect class="ghost" x="1253" y="868" width="300" height="90" rx="22"/><rect class="box" x="1250" y="865" width="300" height="90" rx="22" fill="#fbe2e0"/><text class="label" x="1400" y="920">handle_error</text></g>
+
+  <path d="M80 1170 Q275 1160 490 1170 L490 1290 Q281 1301 80 1288 Z" fill="#fff3d9" stroke="#d6a864" stroke-width="2"/>
+  <text x="107" y="1211" class="note">Only GOOD and SAFE</text>
+  <text x="107" y="1243" class="note">reports are saved.</text>
+  <text x="107" y="1275" class="note">Cache hits skip checks.</text>
+</svg>

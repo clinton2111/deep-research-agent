@@ -4,52 +4,15 @@ Deep Research Agent is a local application built with LangGraph. It takes a ques
 
 The Next.js frontend exports to static files. The FastAPI backend still runs separately.
 
-## Planned AWS flow
+## Local system and Bifrost
 
-This flow is a deployment plan. The current application still runs locally. App Runner is not part of this plan.
+![Hand-drawn local system and Bifrost flow](assets/diagrams/local-bifrost-flow.svg)
 
-```mermaid
-flowchart LR
-    Browser[Browser] --> CloudFront[CloudFront]
-    CloudFront --> S3[Private S3 bucket<br/>Static frontend]
-    Browser -- Submit job or poll status --> Gateway[API Gateway HTTP API]
-    Gateway --> API[API Lambda]
-    API -- Create job and read status --> DB[(Hosted Supabase<br/>Jobs and reports)]
-    API -- Send job ID --> Queue[SQS queue]
-    Queue --> Worker[Research Lambda]
-    Worker -- Save status and report --> DB
-    Worker -- Traces --> LangSmith[LangSmith]
-    Worker -- Optional email --> Resend[Resend]
-    Queue -- Failed job after retries --> DLQ[SQS dead-letter queue]
-```
-
-Each status poll starts a separate API Lambda invocation. Supabase holds job state between polls. The AWS deployment playbook still describes the earlier App Runner option.
+When `BIFROST_ENABLED=true`, the agent sends model calls through Bifrost. Bifrost uses its configured provider keys and records the calls in its dashboard. Tavily, Redis, Supabase, LangSmith, and Resend do not pass through Bifrost. When the flag is `false`, the agent calls OpenAI and Gemini directly. `CACHE_ENABLED=false` or the request's **Bypass cache** option skips Redis and cache embedding calls.
 
 ## Workflow
 
-```mermaid
-flowchart TD
-    A[Question] --> B[cache_lookup]
-    B -- Hit --> I[save_file]
-    B -- Miss --> C[research]
-    C --> D[extract]
-    D --> E[synthesis]
-    E --> F[quality_control]
-    F -- BAD, retries remain --> G[rewrite_prompt]
-    G --> C
-    F -- GOOD --> S[safety_check]
-    S -- SAFE --> R[save_report]
-    S -- UNSAFE --> Z[End]
-    R -- Cache enabled --> H[cache_store]
-    R -- Cache bypassed --> I
-    H --> I
-    I -- Email selected --> J[email_report]
-    I -- Email off --> Z
-    F -- Retry limit --> K[handle_error]
-    X[Node exception] --> K
-    J --> Z[End]
-    K --> Z
-```
+![Hand-drawn research agent workflow](assets/diagrams/agent-workflow.svg)
 
 The graph starts with `original_question` and `research_prompt` set to the same text. The original question stays fixed. The research prompt can change after a failed quality check. Nodes share results through a typed state.
 
@@ -149,67 +112,60 @@ The graph uses `AsyncPostgresSaver` with a new UUID thread ID for each command-l
 
 ## Run locally
 
-For host-based development, you need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Docker with Compose, [Bun](https://bun.sh/docs/installation) 1.3.6, Node.js 20.9 or later, and the API keys listed below. For the full Compose setup, you need Docker with Compose and the API keys. Bun manages frontend dependencies and scripts; Next.js uses Node.js at runtime.
+The local app runs in Docker. You need Docker with Compose and the API keys listed below. The API container uses uv, and the frontend container uses Bun and Node.js. You can also install dependencies on Windows for Cursor; those are separate from the container dependencies.
 
 Apply the `reports` and `checkpoints` migrations to the database you use before starting the API. The commands are in **Change the database schema** above. `bunx supabase start` and `bunx supabase migration up` affect only the local Supabase stack.
 
-### Run all three services with Compose
+### Run the local stack with Compose
 
 1. Copy `.env.example` to `.env`. Set the required API keys, Supabase values, and `DATABASE_URL`. Apply the database migrations first.
 
-2. Start the separate frontend, API, and Redis containers:
+2. Start the separate frontend, API, Redis, and Bifrost containers:
 
    ```powershell
    docker compose up --build
    ```
 
-3. Open `http://127.0.0.1:3000` for the frontend and `http://127.0.0.1:8000/docs` for the API. Edit frontend or Python source files on the host. Next.js and Uvicorn reload the changes inside their containers.
+3. Open `http://127.0.0.1:3000` for the frontend, `http://127.0.0.1:8000/docs` for the API, and `http://127.0.0.1:8080` for Bifrost. Edit frontend or Python source files on the host. Next.js and Uvicorn reload the changes inside their containers.
 
-4. Press Ctrl+C to stop the foreground services. Run `docker compose down` to remove the stopped containers and network. Keep the named dependency volumes for faster later starts.
+4. Press Ctrl+C to stop the foreground services. Run `docker compose down` to remove the stopped containers and network. Docker keeps the `api_venv` and `frontend_node_modules` named volumes for later starts.
 
-Compose gives the containers a shared network. The API reaches Redis at `redis:6379`; the browser reaches the API through the published host port. Redis still starts when `CACHE_ENABLED=false`, but the graph skips its cache nodes.
+Compose gives the containers a shared network. The API reaches Redis at `redis:6379` and can reach Bifrost at `http://bifrost:8080`. The browser reaches each service through its published host port. Bifrost settings persist in `data/bifrost/`, which Git ignores. The agent calls model providers through Bifrost when `BIFROST_ENABLED=true`. Redis still starts when `CACHE_ENABLED=false`, but the graph skips its cache nodes.
 
 If you change `.env`, recreate the affected container. For API settings, run `docker compose up -d --force-recreate --no-deps api` while the stack is up. If you change a Dockerfile, run `docker compose up --build` again.
 
 If the API container cannot reach a hosted Supabase database over IPv6, set `DATABASE_URL` to the project's **Session pooler** connection string from Supabase Dashboard → Connect. Use port 5432 and require SSL. Recreate the API container after changing `.env`. Keep the database password out of Git.
 
-The frontend image includes its source and locked dependencies. Compose mounts `frontend/` over that source for live edits. The named `frontend_node_modules` volume keeps container dependencies separate from the host.
+Compose mounts project source files into the API and frontend containers. Separate Docker named volumes hold their Linux `.venv/` and `node_modules/` folders. Docker stores these volumes outside the project directory and scopes their names to this Compose project. The host `.venv/` and `frontend/node_modules/` folders are for Windows tooling and are ignored by Git.
 
-The host-based commands below remain available. `dev.sh` starts only Redis through Compose, then starts Uvicorn and the frontend on the host.
+For Cursor on Windows, install host dependencies only if you want local code completion and an interpreter. From the project root in Git Bash, run `uv sync --frozen`. For frontend packages, run `cd frontend && bun install --frozen-lockfile`. These commands use disk space and package installation time. They do not change the Docker named volumes. In Cursor, select `.venv/Scripts/python.exe` as the Python interpreter. If the project folder previously held Linux dependencies, remove those host folders before installing Windows packages.
 
-### Run on the host
+You can also start the stack from Git Bash with `bash dev.sh`. The script runs `docker compose up --build`.
 
-1. Install dependencies from the project root:
+### Add dependencies
 
-   ```powershell
-   uv sync
-   ```
+For container development, run package commands inside the containers. The package files and lockfiles update in the project:
 
-2. Copy [`.env.example`](.env.example) to `.env`. Add your keys and recipient email. Set `SUPABASE_URL` to the HTTPS project URL and `SUPABASE_SECRET_KEY` to the server-only key. Set `DATABASE_URL` to a PostgreSQL connection string for the database with the checkpoint migration. Set `REDIS_URL=redis://localhost:6379` when Python runs on the host. Keep both database credentials out of `frontend/.env*` and `NEXT_PUBLIC_*` values.
+```powershell
+docker compose exec api uv add <python-package>
+docker compose exec frontend bun add <node-package>
+```
 
-3. Start Redis with [`compose.yaml`](compose.yaml):
+Commit `pyproject.toml` with `uv.lock`, or `frontend/package.json` with `frontend/bun.lock`, after adding a package.
 
-   ```powershell
-   docker compose up -d
-   ```
+### Run the graph from the API container
 
-4. Set `question` in [`agent.py`](src/deep_research_agent/agent/agent.py). The runner does not accept a command-line question yet.
+Set `question` in [`agent.py`](src/deep_research_agent/agent/agent.py). The runner does not accept a command-line question yet. Then run:
 
-5. Run the graph:
-
-   ```powershell
-   uv run python -m deep_research_agent.agent.agent
-   ```
+```powershell
+docker compose exec api uv run python -m deep_research_agent.agent.agent
+```
 
 On success, read `src/deep_research_agent/output/research_report.md` and check the recipient mailbox. The email contains formatted HTML and a `research_report.md` attachment. The terminal shows `Cache: hit` for a reused report and `Cache: stored` for a newly researched report.
 
-### Run the local API
+### Use the local API
 
-Start the API from the project root:
-
-```powershell
-uv run uvicorn deep_research_agent.api:app --host 127.0.0.1 --port 8000 --reload
-```
+Compose starts the API at `http://127.0.0.1:8000`.
 
 In a second terminal, submit a question:
 
@@ -217,7 +173,7 @@ In a second terminal, submit a question:
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/research -ContentType application/json -Body '{"question":"What is LangGraph?"}'
 ```
 
-`POST /research` runs the full graph. It can call paid APIs and overwrite the local report file. It sends an email when `send_email` is `true`, the default. Set `send_email` to `false` to skip report emails and error notices. A completed response contains `status: "completed"`, the report UUID in `id`, and a `report` object with `title` and Markdown `content`. A blocked report returns `status: "blocked"` and no report. A failed run returns `status: "failed"`; it includes the report only if email delivery failed after the report was produced. Open `http://127.0.0.1:8000/docs` for the API form. Press Ctrl+C to stop the server.
+`POST /research` runs the full graph. It can call paid APIs and overwrite the local report file. It sends an email when `send_email` is `true`, the default. Set `send_email` to `false` to skip report emails and error notices. A completed response contains `status: "completed"`, the report UUID in `id`, and a `report` object with `title` and Markdown `content`. A blocked report returns `status: "blocked"` and no report. A failed run returns `status: "failed"`; it includes the report only if email delivery failed after the report was produced. Open `http://127.0.0.1:8000/docs` for the API form.
 
 `POST /research/stream` accepts the same JSON body and streams node start and finish events as newline-delimited JSON. The frontend uses this endpoint to show live progress. Both endpoints accept `bypass_cache`, which defaults to `false`, and `send_email`, which defaults to `true`.
 
@@ -225,40 +181,29 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/research -ContentType 
 
 ### Run the frontend
 
-Keep the API and Redis running. In a second terminal, run:
-
-```powershell
-cd frontend
-bun install --frozen-lockfile
-bun run dev
-```
-
-For local testing from Git Bash, run [`dev.sh`](dev.sh) from the project root instead. It starts Redis with Docker Compose, the API with Uvicorn reload, and the frontend with `bun run dev`:
-
-```bash
-bash dev.sh
-```
-
-Install Python and frontend dependencies first. Press Ctrl+C to stop the API and frontend. The script leaves Redis running. Stop Redis later with `docker compose down` if needed.
+Compose starts the frontend at `http://127.0.0.1:3000`.
 
 Open `http://localhost:3000`. The site starts in dark mode; use the navigation toggle for light mode. The left panel holds the question, options, and recent research from Supabase. Select a recent question to load its saved report. Hover over a recent report to reveal its delete button. Confirm to remove that row from Supabase. Deleting a row does not remove its local Markdown file or Redis cache entry; a cache hit can still return the report until its 30-minute expiry. Enter another question to start new research. Select **Bypass cache** for a fresh run without Redis reads or writes. Clear **Email me the report** to skip email for that run. The question field becomes read-only while the graph runs. The center panel shows the report and a Thinking Orb during research. The right panel shows each node's state, repeat count, and report status. Select **Export .md** to download a local copy. Press Ctrl+C to stop the frontend.
 
-The frontend uses `http://127.0.0.1:8000` as its default API URL. To use a different backend, copy [`frontend/.env.example`](frontend/.env.example) to `frontend/.env.local` and set `NEXT_PUBLIC_API_URL`. Next.js embeds this value at build time.
+Compose sets `NEXT_PUBLIC_API_URL` to `http://127.0.0.1:8000`. To use a different backend in Compose, change that value in [`compose.yaml`](compose.yaml) and recreate the frontend container. For a frontend started outside Compose, copy [`frontend/.env.example`](frontend/.env.example) to `frontend/.env.local` and set `NEXT_PUBLIC_API_URL`. Next.js embeds this value at build time.
 
-To export the frontend as a static web app, run `bun run build` in `frontend`. Next.js writes the site to `frontend/out`. Serve that folder with a static file server. The browser still needs access to the FastAPI backend. Set `FRONTEND_ORIGINS` in the backend `.env` to the static site's origin so the browser may call the API.
+To export the frontend as a static web app, run `docker compose exec frontend bun run build`. Next.js writes the site to `frontend/out`. Serve that folder with a static file server. The browser still needs access to the FastAPI backend. Set `FRONTEND_ORIGINS` in the backend `.env` to the static site's origin so the browser may call the API.
 
 ### Environment variables
 
 | Variable | Purpose |
 | --- | --- |
-| `OPENAI_API_KEY` | Report synthesis, prompt rewriting, and question embeddings. |
-| `GOOGLE_API_KEY` | Report quality decision. |
+| `OPENAI_API_KEY` | Direct report synthesis, prompt rewriting, and question embeddings when Bifrost is disabled. |
+| `GOOGLE_API_KEY` | Direct quality and safety decisions when Bifrost is disabled. |
 | `TAVILY_API_KEY` | Web search and page extraction. |
 | `RESEND_API_KEY` | Email delivery. |
 | `RECEPIENT_EMAIL` | Email recipient. This spelling matches the current code. |
 | `MAX_SEARCH_RESULTS` | Tavily results per research pass. |
 | `REDIS_URL` | Redis connection for semantic caching. |
 | `CACHE_ENABLED` | Set to `false` to skip cache lookup and storage for all runs. Defaults to `true`. |
+| `BIFROST_ENABLED` | Set to `true` to send chat, classifier, and embedding calls through the local Bifrost container. Defaults to `false`. |
+| `BIFROST_VIRTUAL_KEY` | Gateway virtual key required when `BIFROST_ENABLED=true`. Keep it private. |
+| `BIFROST_SETUP_TOKEN` | One-time Bifrost dashboard setup token. It is not the agent's virtual key. |
 | `SUPABASE_URL` | Supabase project URL used by the backend. |
 | `SUPABASE_SECRET_KEY` | Server-only key for saving and reading reports. Never expose it in the frontend. |
 | `DATABASE_URL` | PostgreSQL connection string used by the LangGraph checkpointer. Required by the API and command-line runner. |
@@ -269,6 +214,8 @@ To export the frontend as a static web app, run `bun run build` in `frontend`. N
 | `LANGSMITH_ENDPOINT` | LangSmith API endpoint. |
 
 Keep `.env` private.
+
+When Bifrost is enabled, the API sends `ChatOpenAI` and `OpenAIEmbeddings` to `http://bifrost:8080/langchain`. `GoogleGenAIClassifier` uses `http://bifrost:8080/genai_passthrough` because it calls Gemini's Decisions API. Configure access to `gpt-6-luna`, `gemini-decision-1`, and OpenAI's `text-embedding-3-small` in Bifrost. The embedding request uses the explicit model name `openai/text-embedding-3-small` so Bifrost can select its provider. When Bifrost is disabled, the clients use their direct provider connections. The cache makes embedding calls only when `CACHE_ENABLED=true` and the run does not bypass the cache.
 
 ### Inspect Redis
 
@@ -299,13 +246,4 @@ The research runs averaged **22.60 seconds**. The hits averaged **5.88 seconds**
 
 The research runs showed **182.79K tokens** and **$0.02508** combined in LangSmith. The hit rows showed no token or cost values. That does not prove hits are free: each hit still embeds its question and sends an email. The table does not separate all provider charges. Use provider billing data to measure monetary savings.
 
-## Current limits
-
-- The command-line question is set in code. The frontend and API accept questions directly.
-- A static frontend still needs a running FastAPI backend. Its API URL is fixed at build time.
-- PostgreSQL stores checkpoints, but the app has no resume endpoint or automatic recovery worker. Local Redis has no mounted volume.
-- Every successful run overwrites the previous local `research_report.md`. Supabase keeps separate rows by UUID.
-- A cache hit does not rerun quality or safety checks for the new question.
-- The safety decision is model-based and can be wrong.
-- An unexpected failure inside `handle_error` stops the graph.
 

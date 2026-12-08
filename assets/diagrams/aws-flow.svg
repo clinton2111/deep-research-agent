@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1040" viewBox="0 0 1600 1040" role="img" aria-labelledby="title desc">
+  <title id="title">Planned AWS flow</title>
+  <desc id="desc">Browser loads a static frontend from CloudFront and S3. API Gateway sends job requests and status polls to an API Lambda. The API Lambda uses Supabase and sends research jobs to SQS. A research Lambda handles jobs, saves results, traces to LangSmith, and sends optional email through Resend. Failed SQS jobs reach a dead-letter queue.</desc>
+  <defs>
+    <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M0 23 L23 0" stroke="#e9e5dc" stroke-width="1" opacity=".36"/></pattern>
+    <marker id="arrow" markerWidth="13" markerHeight="13" refX="7" refY="6.5" orient="auto"><path d="M2 2 L11 6.5 L2 11" fill="none" stroke="#41444b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <style>
+      .line{fill:none;stroke:#41444b;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;marker-end:url(#arrow)}
+      .box{stroke:#41444b;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+      .ghost{fill:none;stroke:#41444b;stroke-width:1.5;opacity:.3}
+      .title{font:700 42px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#30343b}
+      .label{font:700 24px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#30343b;text-anchor:middle}
+      .small{font:20px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#30343b;text-anchor:middle}
+      .edge{font:18px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#4c5156;text-anchor:middle}
+      .note{font:20px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#4c5156}
+    </style>
+  </defs>
+  <rect width="1600" height="1040" fill="#fffdf8"/>
+  <rect width="1600" height="1040" fill="url(#paper)"/>
+  <path d="M29 30 Q390 20 794 29 Q1200 17 1570 32 L1572 1007 Q1160 1019 800 1011 Q350 1020 31 1007 Z" fill="none" stroke="#55575b" stroke-width="2.5" opacity=".5"/>
+  <text x="70" y="92" class="title">Planned AWS flow</text>
+  <path d="M70 109 Q290 114 525 108" fill="none" stroke="#efb683" stroke-width="9" stroke-linecap="round" opacity=".65"/>
+  <text x="70" y="153" class="note">Static frontend</text>
+  <text x="70" y="451" class="note">Async research</text>
+
+  <path class="line" d="M270 230 C298 227 314 232 338 230"/>
+  <path class="line" d="M580 230 C612 228 631 232 658 230"/>
+  <path class="line" d="M170 280 C170 430 213 530 338 530"/>
+  <path class="line" d="M580 530 C611 528 636 532 658 530"/>
+  <path class="line" d="M900 512 C948 510 954 420 998 420"/>
+  <path class="line" d="M900 549 C947 550 965 625 998 625"/>
+  <path class="line" d="M1260 625 C1284 623 1301 627 1318 625"/>
+  <path class="line" d="M1135 675 C1135 717 1135 740 1135 768"/>
+  <path class="line" d="M1445 575 C1450 340 1356 340 1280 411"/>
+  <path class="line" d="M1427 675 C1424 704 1424 717 1427 738"/>
+  <path class="line" d="M1535 675 C1580 740 1600 920 1572 925"/>
+  <text x="284" y="401" class="edge">submit / poll</text>
+  <text x="955" y="484" class="edge">job state</text>
+  <text x="957" y="608" class="edge">job ID</text>
+  <text x="1220" y="744" class="edge">failed retries</text>
+  <text x="1377" y="351" class="edge">status + report</text>
+
+  <g transform="rotate(-.5 170 230)"><rect class="ghost" x="73" y="183" width="200" height="100" rx="20"/><rect class="box" x="70" y="180" width="200" height="100" rx="20" fill="#dceeff"/><text class="label" x="170" y="240">Browser</text></g>
+  <g transform="rotate(.4 465 230)"><rect class="ghost" x="353" y="183" width="230" height="100" rx="20"/><rect class="box" x="350" y="180" width="230" height="100" rx="20" fill="#e3f4df"/><text class="label" x="465" y="240">CloudFront</text></g>
+  <g transform="rotate(-.4 795 230)"><rect class="ghost" x="673" y="183" width="250" height="100" rx="20"/><rect class="box" x="670" y="180" width="250" height="100" rx="20" fill="#ffe7d2"/><text class="label" x="795" y="222">Private S3 bucket</text><text class="small" x="795" y="251">Static frontend</text></g>
+  <g transform="rotate(.5 465 530)"><rect class="ghost" x="353" y="483" width="230" height="100" rx="20"/><rect class="box" x="350" y="480" width="230" height="100" rx="20" fill="#e9e3fa"/><text class="label" x="465" y="520">API Gateway</text><text class="small" x="465" y="550">HTTP API</text></g>
+  <g transform="rotate(-.4 785 530)"><rect class="ghost" x="673" y="483" width="230" height="100" rx="20"/><rect class="box" x="670" y="480" width="230" height="100" rx="20" fill="#dceeff"/><text class="label" x="785" y="521">API Lambda</text><text class="small" x="785" y="550">new call per poll</text></g>
+  <g transform="rotate(.4 1140 420)"><rect class="ghost" x="1013" y="368" width="260" height="110" rx="20"/><rect class="box" x="1010" y="365" width="260" height="110" rx="20" fill="#e3f4df"/><text class="label" x="1140" y="408">Supabase</text><text class="small" x="1140" y="439">Jobs + reports</text></g>
+  <g transform="rotate(-.5 1135 625)"><rect class="ghost" x="1013" y="578" width="250" height="100" rx="20"/><rect class="box" x="1010" y="575" width="250" height="100" rx="20" fill="#ffe7d2"/><text class="label" x="1135" y="615">SQS queue</text><text class="small" x="1135" y="646">research jobs</text></g>
+  <g transform="rotate(.4 1445 625)"><rect class="ghost" x="1333" y="578" width="230" height="100" rx="20"/><rect class="box" x="1330" y="575" width="230" height="100" rx="20" fill="#e9e3fa"/><text class="label" x="1445" y="614">Research</text><text class="small" x="1445" y="645">Lambda</text></g>
+  <g transform="rotate(.4 1135 825)"><rect class="ghost" x="1013" y="783" width="250" height="90" rx="20"/><rect class="box" x="1010" y="780" width="250" height="90" rx="20" fill="#fbe2e0"/><text class="label" x="1135" y="824">SQS dead-letter</text><text class="small" x="1135" y="851">queue</text></g>
+  <g transform="rotate(-.4 1445 795)"><rect class="ghost" x="1333" y="753" width="230" height="90" rx="20"/><rect class="box" x="1330" y="750" width="230" height="90" rx="20" fill="#dceeff"/><text class="label" x="1445" y="805">LangSmith</text></g>
+  <g transform="rotate(.5 1445 925)"><rect class="ghost" x="1333" y="883" width="230" height="90" rx="20"/><rect class="box" x="1330" y="880" width="230" height="90" rx="20" fill="#e3f4df"/><text class="label" x="1445" y="935">Resend email</text></g>
+
+  <path d="M70 871 Q430 865 788 875 L793 951 Q437 957 70 950 Z" fill="#fff3d9" stroke="#d6a864" stroke-width="2"/>
+  <text x="90" y="907" class="note">Every status poll starts a new API Lambda call.</text>
+  <text x="90" y="938" class="note">Supabase holds job state between calls.</text>
+</svg>

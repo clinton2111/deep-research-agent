@@ -12,6 +12,15 @@ services:
       timeout: 3s
       retries: 5
 
+  bifrost:
+    image: maximhq/bifrost:latest
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data/bifrost:/app/data
+    environment:
+      BIFROST_SETUP_TOKEN: ${BIFROST_SETUP_TOKEN}
+
   api:
     image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
     working_dir: /app

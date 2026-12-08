@@ -18,6 +18,7 @@ from deep_research_agent.agent.utils.templates import (
 from deep_research_agent.reports import save_report as store_completed_report
 
 from .cache import lookup_report, store_report
+from .model_gateway import bifrost_client_options
 from .models import ResearchReport
 from .state import MAX_RETRIES, SearchResult, State, SynthesizedReport
 from .templates import (
@@ -32,6 +33,10 @@ from .templates import (
 from .tools import call_mcp_tool
 
 load_dotenv()
+
+
+def _chat_model() -> ChatOpenAI:
+    return ChatOpenAI(model="gpt-6-luna", **bifrost_client_options())
 
 
 async def cache_lookup(state: State) -> dict[str, object]:
@@ -138,7 +143,7 @@ def synthesis(state: State) -> dict[str, SynthesizedReport]:
     """
 
     print("[synthesis] start")
-    llm: ChatOpenAI = ChatOpenAI(model="gpt-6-luna")
+    llm = _chat_model()
 
     system_message = SystemMessage(SYNTHESIS_SYSTEM_PROMPT)
 
@@ -175,7 +180,10 @@ def quality_control(state: State) -> dict[str, object]:
             f"{MAX_REPORT_CHARACTERS}. Focus on essential facts for a shorter report."
         )
     else:
-        classifier = GoogleGenAIClassifier(model="gemini-decision-1")
+        classifier = GoogleGenAIClassifier(
+            model="gemini-decision-1",
+            **bifrost_client_options("/genai_passthrough"),
+        )
         response = classifier.invoke(
             {
                 "state": {
@@ -226,7 +234,10 @@ def safety_check(state: State) -> dict[str, str]:
     """Decide whether the report may be saved and emailed."""
 
     print("[safety_check] start")
-    classifier = GoogleGenAIClassifier(model="gemini-decision-1")
+    classifier = GoogleGenAIClassifier(
+        model="gemini-decision-1",
+        **bifrost_client_options("/genai_passthrough"),
+    )
     response = classifier.invoke(
         {
             "state": {
@@ -253,7 +264,7 @@ def rewrite_prompt(state: State) -> dict[str, str | int]:
     """
 
     print("[rewrite_prompt] start")
-    llm: ChatOpenAI = ChatOpenAI(model="gpt-6-luna")
+    llm = _chat_model()
 
     system_message = SystemMessage(REWRITE_SYSTEM_PROMPT)
 

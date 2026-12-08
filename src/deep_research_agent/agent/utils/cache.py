@@ -6,6 +6,7 @@ from langchain_core.outputs import Generation
 from langchain_openai import OpenAIEmbeddings
 from langchain_redis import RedisSemanticCache
 
+from .model_gateway import bifrost_client_options, bifrost_enabled
 from .models import ResearchReport
 from .state import SynthesizedReport
 
@@ -16,7 +17,15 @@ CACHE_TTL_SECONDS = 30 * 60
 def _cache() -> RedisSemanticCache:
     return RedisSemanticCache(
         redis_url=os.environ["REDIS_URL"],
-        embeddings=OpenAIEmbeddings(model="text-embedding-3-small"),
+        embeddings=OpenAIEmbeddings(
+            model=(
+                "openai/text-embedding-3-small"
+                if bifrost_enabled()
+                else "text-embedding-3-small"
+            ),
+            tiktoken_model_name="text-embedding-3-small",
+            **bifrost_client_options(),
+        ),
         distance_threshold=0.1,
         ttl=CACHE_TTL_SECONDS,
         name="deep-research-reports",

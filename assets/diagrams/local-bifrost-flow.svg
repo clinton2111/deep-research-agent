@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180" role="img" aria-labelledby="title desc">
+  <title id="title">Local system and Bifrost</title>
+  <desc id="desc">The browser uses Next.js and FastAPI to start the LangGraph agent. The agent calls Redis, Tavily, hosted Supabase, LangSmith, and local MCP tools. Model calls use Bifrost: chat and embeddings use its LangChain route and quality and safety decisions use its Gemini passthrough route. Bifrost calls OpenAI and Gemini and records logs.</desc>
+  <defs>
+    <pattern id="paper" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M0 24 L24 0" stroke="#e9e5dc" stroke-width="1" opacity=".34"/></pattern>
+    <marker id="arrow" markerWidth="13" markerHeight="13" refX="7" refY="6.5" orient="auto"><path d="M2 2 L11 6.5 L2 11" fill="none" stroke="#41444b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <style>
+      .line{fill:none;stroke:#41444b;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;marker-end:url(#arrow)}
+      .trunk{fill:none;stroke:#41444b;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+      .box{stroke:#41444b;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+      .ghost{fill:none;stroke:#41444b;stroke-width:1.5;opacity:.3}
+      .title{font:700 42px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#30343b}
+      .label{font:700 24px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#30343b;text-anchor:middle}
+      .small{font:19px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#30343b;text-anchor:middle}
+      .edge{font:18px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#4c5156;text-anchor:middle}
+      .note{font:20px 'Comic Sans MS','Trebuchet MS',sans-serif;fill:#4c5156}
+    </style>
+  </defs>
+  <rect width="1600" height="1180" fill="#fffdf8"/>
+  <rect width="1600" height="1180" fill="url(#paper)"/>
+  <path d="M28 28 Q406 18 790 29 Q1215 19 1573 31 L1571 1145 Q1150 1159 791 1149 Q350 1159 29 1147 Z" fill="none" stroke="#55575b" stroke-width="2.5" opacity=".5"/>
+  <text x="70" y="92" class="title">Local system + Bifrost</text>
+  <path d="M70 109 Q260 114 525 108" fill="none" stroke="#9bc9e8" stroke-width="9" stroke-linecap="round" opacity=".7"/>
+
+  <path class="line" d="M260 180 C284 178 301 182 318 180"/>
+  <path class="line" d="M550 180 C577 178 602 182 618 180"/>
+  <path class="line" d="M860 180 C882 178 903 182 918 180"/>
+  <path class="trunk" d="M930 208 C754 245 449 268 405 348 L405 922"/>
+  <path class="line" d="M405 405 C371 404 350 405 322 405"/>
+  <path class="line" d="M405 535 C371 534 350 535 322 535"/>
+  <path class="line" d="M405 665 C371 664 350 665 322 665"/>
+  <path class="line" d="M405 795 C371 794 350 795 322 795"/>
+  <path class="line" d="M405 925 C371 924 350 925 322 925"/>
+  <path class="line" d="M1015 235 C1005 332 875 386 805 428"/>
+  <path class="line" d="M1110 235 C1162 381 987 570 815 613"/>
+  <path class="line" d="M890 500 C1051 500 1152 501 1288 500"/>
+  <path class="line" d="M890 685 C1051 685 1152 686 1288 685"/>
+  <path class="line" d="M890 525 C952 569 903 723 998 788"/>
+  <path class="line" d="M890 725 C980 740 1085 758 1110 788"/>
+  <path class="line" d="M135 980 C136 1003 140 1016 142 1028"/>
+  <path class="line" d="M255 980 C305 1012 352 1021 420 1028"/>
+
+  <g transform="rotate(-.5 165 180)"><rect class="ghost" x="73" y="128" width="190" height="110" rx="20"/><rect class="box" x="70" y="125" width="190" height="110" rx="20" fill="#dceeff"/><text class="label" x="165" y="190">Browser</text></g>
+  <g transform="rotate(.4 440 180)"><rect class="ghost" x="333" y="128" width="220" height="110" rx="20"/><rect class="box" x="330" y="125" width="220" height="110" rx="20" fill="#e3f4df"/><text class="label" x="440" y="172">Next.js</text><text class="small" x="440" y="204">frontend</text></g>
+  <g transform="rotate(-.4 745 180)"><rect class="ghost" x="633" y="128" width="230" height="110" rx="20"/><rect class="box" x="630" y="125" width="230" height="110" rx="20" fill="#ffe7d2"/><text class="label" x="745" y="172">FastAPI</text><text class="small" x="745" y="204">backend</text></g>
+  <g transform="rotate(.4 1055 180)"><rect class="ghost" x="933" y="128" width="250" height="110" rx="20"/><rect class="box" x="930" y="125" width="250" height="110" rx="20" fill="#e9e3fa"/><text class="label" x="1055" y="172">LangGraph</text><text class="small" x="1055" y="204">agent</text></g>
+
+  <text x="70" y="330" class="note">Research, data, and actions</text>
+  <g transform="rotate(.4 190 405)"><rect class="ghost" x="73" y="353" width="240" height="110" rx="20"/><rect class="box" x="70" y="350" width="240" height="110" rx="20" fill="#e3f4df"/><text class="label" x="190" y="397">Redis</text><text class="small" x="190" y="430">report cache</text></g>
+  <g transform="rotate(-.4 190 535)"><rect class="ghost" x="73" y="483" width="240" height="110" rx="20"/><rect class="box" x="70" y="480" width="240" height="110" rx="20" fill="#dceeff"/><text class="label" x="190" y="527">Tavily</text><text class="small" x="190" y="560">search + extract</text></g>
+  <g transform="rotate(.5 190 665)"><rect class="ghost" x="73" y="613" width="240" height="110" rx="20"/><rect class="box" x="70" y="610" width="240" height="110" rx="20" fill="#ffe7d2"/><text class="label" x="190" y="655">Supabase</text><text class="small" x="190" y="688">reports + checkpoints</text></g>
+  <g transform="rotate(-.5 190 795)"><rect class="ghost" x="73" y="743" width="240" height="110" rx="20"/><rect class="box" x="70" y="740" width="240" height="110" rx="20" fill="#e9e3fa"/><text class="label" x="190" y="802">LangSmith</text></g>
+  <g transform="rotate(.4 190 925)"><rect class="ghost" x="73" y="873" width="240" height="110" rx="20"/><rect class="box" x="70" y="870" width="240" height="110" rx="20" fill="#fbe2e0"/><text class="label" x="190" y="916">Local MCP</text><text class="small" x="190" y="948">file + email tools</text></g>
+  <g transform="rotate(-.4 145 1085)"><rect class="ghost" x="73" y="1043" width="150" height="90" rx="18"/><rect class="box" x="70" y="1040" width="150" height="90" rx="18" fill="#fff0d9"/><text class="small" x="145" y="1080">Markdown</text><text class="small" x="145" y="1107">report</text></g>
+  <g transform="rotate(.4 425 1085)"><rect class="ghost" x="353" y="1043" width="150" height="90" rx="18"/><rect class="box" x="350" y="1040" width="150" height="90" rx="18" fill="#fff0d9"/><text class="small" x="425" y="1081">Resend</text><text class="small" x="425" y="1107">email</text></g>
+
+  <path d="M610 350 Q912 340 1220 350 L1220 946 Q900 956 610 945 Z" fill="none" stroke="#65616b" stroke-width="3"/>
+  <path d="M616 355 Q914 346 1214 356 L1215 940 Q906 949 616 940 Z" fill="none" stroke="#65616b" stroke-width="1.5" opacity=".35"/>
+  <text x="650" y="392" class="note">Bifrost container</text>
+  <g transform="rotate(-.4 770 500)"><rect class="ghost" x="653" y="443" width="240" height="120" rx="20"/><rect class="box" x="650" y="440" width="240" height="120" rx="20" fill="#dceeff"/><text class="label" x="770" y="487">/langchain</text><text class="small" x="770" y="520">chat + embeddings</text></g>
+  <g transform="rotate(.4 770 685)"><rect class="ghost" x="653" y="628" width="240" height="120" rx="20"/><rect class="box" x="650" y="625" width="240" height="120" rx="20" fill="#e3f4df"/><text class="label" x="770" y="672">/genai_passthrough</text><text class="small" x="770" y="706">quality + safety</text></g>
+  <g transform="rotate(-.5 1050 845)"><rect class="ghost" x="939" y="803" width="230" height="90" rx="20"/><rect class="box" x="936" y="800" width="230" height="90" rx="20" fill="#ffe7d2"/><text class="label" x="1051" y="836">Logs +</text><text class="small" x="1051" y="866">dashboard</text></g>
+  <text x="1310" y="391" class="note">Configured providers</text>
+  <g transform="rotate(.4 1420 500)"><rect class="ghost" x="1303" y="448" width="240" height="110" rx="20"/><rect class="box" x="1300" y="445" width="240" height="110" rx="20" fill="#dceeff"/><text class="label" x="1420" y="490">OpenAI</text><text class="small" x="1420" y="524">chat + embeddings</text></g>
+  <g transform="rotate(-.4 1420 685)"><rect class="ghost" x="1303" y="633" width="240" height="110" rx="20"/><rect class="box" x="1300" y="630" width="240" height="110" rx="20" fill="#e9e3fa"/><text class="label" x="1420" y="675">Gemini</text><text class="small" x="1420" y="709">decision model</text></g>
+  <path d="M650 1025 Q1080 1015 1538 1025 L1539 1127 Q1091 1137 650 1128 Z" fill="#fff3d9" stroke="#d6a864" stroke-width="2"/>
+  <text x="675" y="1062" class="note">BIFROST_ENABLED=false: model clients call OpenAI and Gemini directly.</text>
+  <text x="675" y="1097" class="note">CACHE_ENABLED=false or Bypass cache: skip Redis and embeddings.</text>
+</svg>
