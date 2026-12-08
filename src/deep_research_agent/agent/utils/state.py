@@ -1,6 +1,11 @@
+import os
 from typing import NotRequired, TypedDict
 
 MAX_RETRIES = 3
+
+
+def cache_disabled() -> bool:
+    return os.getenv("CACHE_ENABLED", "true").strip().lower() == "false"
 
 
 class SearchResult(TypedDict):
@@ -20,6 +25,7 @@ class InputState(TypedDict):
     original_question: str
     research_prompt: str
     bypass_cache: NotRequired[bool]
+    cache_status: NotRequired[str]
     send_email: NotRequired[bool]
 
 

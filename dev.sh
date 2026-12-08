@@ -17,7 +17,7 @@ if [[ ! -d frontend/node_modules ]]; then
   exit 1
 fi
 
-docker compose up -d
+docker compose up -d redis
 
 api_pid=''
 frontend_pid=''

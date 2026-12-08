@@ -4,6 +4,27 @@ Deep Research Agent is a local application built with LangGraph. It takes a ques
 
 The Next.js frontend exports to static files. The FastAPI backend still runs separately.
 
+## Planned AWS flow
+
+This flow is a deployment plan. The current application still runs locally. App Runner is not part of this plan.
+
+```mermaid
+flowchart LR
+    Browser[Browser] --> CloudFront[CloudFront]
+    CloudFront --> S3[Private S3 bucket<br/>Static frontend]
+    Browser -- Submit job or poll status --> Gateway[API Gateway HTTP API]
+    Gateway --> API[API Lambda]
+    API -- Create job and read status --> DB[(Hosted Supabase<br/>Jobs and reports)]
+    API -- Send job ID --> Queue[SQS queue]
+    Queue --> Worker[Research Lambda]
+    Worker -- Save status and report --> DB
+    Worker -- Traces --> LangSmith[LangSmith]
+    Worker -- Optional email --> Resend[Resend]
+    Queue -- Failed job after retries --> DLQ[SQS dead-letter queue]
+```
+
+Each status poll starts a separate API Lambda invocation. Supabase holds job state between polls. The AWS deployment playbook still describes the earlier App Runner option.
+
 ## Workflow
 
 ```mermaid
@@ -64,6 +85,8 @@ The agent can change its search prompt to find better sources. It still writes a
 A hit skips search, extraction, synthesis, quality control, the safety check, and the Supabase save. It still embeds the new question and writes the Markdown file. It sends email only when selected. Only reports marked `GOOD` and `SAFE` enter the cache after they are saved in Supabase. A hit reuses both earlier decisions. It does not check whether the report answers every detail of the new question.
 
 The frontend's **Bypass cache** checkbox skips both Redis lookup and storage for that run. The graph still performs research, quality control, and safety checks before saving or emailing the report.
+
+Set `CACHE_ENABLED=false` in the backend `.env` to turn off Redis caching for all runs. Restart the backend after changing it. The graph skips both cache nodes and reports `cache_status: "bypassed"`. The request-level checkbox still works when caching is enabled.
 
 The Redis index is named `deep-research-reports`. The cache uses `deep-research-report` as the stable identifier required by `RedisSemanticCache`. Entries can be reused across separate graph runs until they expire. Clear entries created before the safety check, or wait for their 30-minute expiry. Cache hits skip both quality control and safety checks.
 
@@ -126,9 +149,35 @@ The graph uses `AsyncPostgresSaver` with a new UUID thread ID for each command-l
 
 ## Run locally
 
-You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Docker with Compose, [Bun](https://bun.sh/docs/installation) 1.3.6, Node.js 20.9 or later, and the API keys listed below. Bun manages dependencies and runs scripts; Next.js uses Node.js at runtime.
+For host-based development, you need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Docker with Compose, [Bun](https://bun.sh/docs/installation) 1.3.6, Node.js 20.9 or later, and the API keys listed below. For the full Compose setup, you need Docker with Compose and the API keys. Bun manages frontend dependencies and scripts; Next.js uses Node.js at runtime.
 
 Apply the `reports` and `checkpoints` migrations to the database you use before starting the API. The commands are in **Change the database schema** above. `bunx supabase start` and `bunx supabase migration up` affect only the local Supabase stack.
+
+### Run all three services with Compose
+
+1. Copy `.env.example` to `.env`. Set the required API keys, Supabase values, and `DATABASE_URL`. Apply the database migrations first.
+
+2. Start the separate frontend, API, and Redis containers:
+
+   ```powershell
+   docker compose up --build
+   ```
+
+3. Open `http://127.0.0.1:3000` for the frontend and `http://127.0.0.1:8000/docs` for the API. Edit frontend or Python source files on the host. Next.js and Uvicorn reload the changes inside their containers.
+
+4. Press Ctrl+C to stop the foreground services. Run `docker compose down` to remove the stopped containers and network. Keep the named dependency volumes for faster later starts.
+
+Compose gives the containers a shared network. The API reaches Redis at `redis:6379`; the browser reaches the API through the published host port. Redis still starts when `CACHE_ENABLED=false`, but the graph skips its cache nodes.
+
+If you change `.env`, recreate the affected container. For API settings, run `docker compose up -d --force-recreate --no-deps api` while the stack is up. If you change a Dockerfile, run `docker compose up --build` again.
+
+If the API container cannot reach a hosted Supabase database over IPv6, set `DATABASE_URL` to the project's **Session pooler** connection string from Supabase Dashboard → Connect. Use port 5432 and require SSL. Recreate the API container after changing `.env`. Keep the database password out of Git.
+
+The frontend image includes its source and locked dependencies. Compose mounts `frontend/` over that source for live edits. The named `frontend_node_modules` volume keeps container dependencies separate from the host.
+
+The host-based commands below remain available. `dev.sh` starts only Redis through Compose, then starts Uvicorn and the frontend on the host.
+
+### Run on the host
 
 1. Install dependencies from the project root:
 
@@ -209,6 +258,7 @@ To export the frontend as a static web app, run `bun run build` in `frontend`. N
 | `RECEPIENT_EMAIL` | Email recipient. This spelling matches the current code. |
 | `MAX_SEARCH_RESULTS` | Tavily results per research pass. |
 | `REDIS_URL` | Redis connection for semantic caching. |
+| `CACHE_ENABLED` | Set to `false` to skip cache lookup and storage for all runs. Defaults to `true`. |
 | `SUPABASE_URL` | Supabase project URL used by the backend. |
 | `SUPABASE_SECRET_KEY` | Server-only key for saving and reading reports. Never expose it in the frontend. |
 | `DATABASE_URL` | PostgreSQL connection string used by the LangGraph checkpointer. Required by the API and command-line runner. |
@@ -232,7 +282,7 @@ docker compose exec redis redis-cli FT._LIST
 docker compose exec redis redis-cli FT.INFO deep-research-reports
 ```
 
-`PING` should return `PONG`. `FT.INFO` shows the index's `num_docs` count. Entries expire after 30 minutes. The Compose file does not mount a Redis volume, so recreating the container can remove its cache data.
+`PING` should return `PONG`. `FT.INFO` shows the index's `num_docs` count. Entries expire after 30 minutes. Redis writes its append-only files under `data/redis/`. That folder stays on the host after `docker compose down` and is ignored by Git. When `CACHE_ENABLED=false`, the agent does not write new cache entries.
 
 ## Observed cache results
 

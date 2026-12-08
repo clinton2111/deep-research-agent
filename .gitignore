@@ -21,6 +21,9 @@ htmlcov/
 build/
 dist/
 
+# Local service data
+/data/
+
 # Frontend dependencies and caches
 node_modules/
 .vite/
@@ -34,5 +37,5 @@ out/
 Thumbs.db
 /src/deep_research_agent/output
 /AGENTS.md
-/PLAYBOOK.md
+/playbooks
 /.impeccable

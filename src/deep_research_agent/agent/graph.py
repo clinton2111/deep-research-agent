@@ -24,7 +24,12 @@ from deep_research_agent.agent.utils.nodes import (
     save_report,
     synthesis,
 )
-from deep_research_agent.agent.utils.state import MAX_RETRIES, InputState, State
+from deep_research_agent.agent.utils.state import (
+    MAX_RETRIES,
+    InputState,
+    State,
+    cache_disabled,
+)
 
 builder = StateGraph(State, input_schema=InputState)
 
@@ -58,6 +63,14 @@ builder.add_node("handle_error", handle_error)
 
 
 # Edges
+def start_route(state: State) -> Literal["cache_lookup", "research"]:
+    return (
+        "research"
+        if state.get("bypass_cache", False) or cache_disabled()
+        else "cache_lookup"
+    )
+
+
 def cache_route(state: State) -> Literal["save_file", "research"]:
     return "save_file" if state["cache_hit"] else "research"
 
@@ -79,14 +92,18 @@ def safety_route(state: State) -> Literal["save_report", "__end__"]:
 
 
 def save_route(state: State) -> Literal["cache_store", "save_file"]:
-    return "save_file" if state.get("bypass_cache", False) else "cache_store"
+    return (
+        "save_file"
+        if state.get("bypass_cache", False) or cache_disabled()
+        else "cache_store"
+    )
 
 
 def email_route(state: State) -> Literal["email_report", "__end__"]:
     return "email_report" if state.get("send_email", True) else END
 
 
-builder.add_edge(START, "cache_lookup")
+builder.add_conditional_edges(START, start_route)
 builder.add_conditional_edges("cache_lookup", cache_route)
 builder.add_edge("research", "extract")
 builder.add_edge("extract", "synthesis")

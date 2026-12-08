@@ -3,7 +3,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from .graph import open_graph
-from .utils.state import InputState
+from .utils.state import InputState, cache_disabled
 
 
 async def main() -> None:
@@ -12,12 +12,17 @@ async def main() -> None:
         "original_question": question,
         "research_prompt": question,
     }
+    if cache_disabled():
+        initial_state["bypass_cache"] = True
+        initial_state["cache_status"] = "bypassed"
 
     config = {"configurable": {"thread_id": str(uuid4())}}
     async with open_graph() as graph:
         start_time = perf_counter()
         try:
-            result = await graph.ainvoke(initial_state, config=config, durability="sync")
+            result = await graph.ainvoke(
+                initial_state, config=config, durability="sync"
+            )
         finally:
             print(f"Graph duration: {perf_counter() - start_time:.2f} seconds")
     print(f"Question: {question}")

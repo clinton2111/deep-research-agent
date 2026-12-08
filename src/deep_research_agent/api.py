@@ -18,7 +18,7 @@ from deep_research_agent.agent.utils.models import (
     ResearchResponse,
     StoredReport,
 )
-from deep_research_agent.agent.utils.state import InputState
+from deep_research_agent.agent.utils.state import InputState, cache_disabled
 from deep_research_agent.reports import delete_report, get_report, list_reports
 
 
@@ -52,12 +52,16 @@ def _question(request: ResearchRequest) -> str:
 
 
 def _initial_state(question: str, bypass_cache: bool, send_email: bool) -> InputState:
-    return {
+    bypass_cache = bypass_cache or cache_disabled()
+    state: InputState = {
         "original_question": question,
         "research_prompt": question,
         "bypass_cache": bypass_cache,
         "send_email": send_email,
     }
+    if bypass_cache:
+        state["cache_status"] = "bypassed"
+    return state
 
 
 def _response(result: Mapping[str, Any], report_id: UUID) -> ResearchResponse:
@@ -167,7 +171,9 @@ async def research(request: ResearchRequest, http_request: Request) -> ResearchR
 
 
 @app.post("/research/stream")
-async def research_stream(request: ResearchRequest, http_request: Request) -> StreamingResponse:
+async def research_stream(
+    request: ResearchRequest, http_request: Request
+) -> StreamingResponse:
     question = _question(request)
     initial_state = _initial_state(question, request.bypass_cache, request.send_email)
     report_id = uuid4()
